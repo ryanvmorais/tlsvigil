@@ -9,13 +9,16 @@ the tests count the requests: four at most on every path (RNF-05).
 
 from __future__ import annotations
 
+import json
 import ssl
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from fake_apis import REPOSITORY, TOKEN, FakeGitHub, Operation, github_answer
 from http_server import LocalHTTPServer, Route
+from tlsvigil import github, https
 from tlsvigil.alerts import Event, EventKind, Finding, Plan
 from tlsvigil.certificate import create_context
 from tlsvigil.config import Channel
@@ -132,10 +135,14 @@ def _deliver(
     Returns:
         tuple[Delivery, ChannelState]: What the channel gave.
     """
-    before = len(fake.operations)
+    assert fake.server is not None
+    before = (len(fake.operations), len(fake.server.requests))
     delivery, state = channel.deliver(plan, part, now, Lang.EN)
     assert fake.problems == []
-    assert len(fake.operations) - before <= 4
+    # Counted on the server: a request to a path the fake does not answer counts too.
+    sent = len(fake.server.requests) - before[1]
+    assert sent == len(fake.operations) - before[0]
+    assert sent <= 4
     return delivery, state
 
 
@@ -242,10 +249,11 @@ def test_a_deleted_transferred_or_missing_issue_is_forgotten(
 def test_only_tlsvigils_issue_is_adopted_and_the_others_are_left_untouched(
     channel: GitHubChannel, fake: FakeGitHub
 ) -> None:
+    # Each other kind is older than ours, so only its own rule keeps it from being adopted.
     by_person = fake.add("TLSVigil: 1 entry needs attention", MARKER, author="someone")
     no_marker = fake.add("TLSVigil: 1 entry needs attention", "written by hand")
-    ours = fake.add("TLSVigil: 1 entry needs attention", MARKER + "\nlost state")
     pull = fake.add("TLSVigil: 1 entry needs attention", MARKER, pull_request=True)
+    ours = fake.add("TLSVigil: 1 entry needs attention", MARKER + "\nlost state")
     newer = fake.add("TLSVigil: 1 entry needs attention", MARKER)
 
     delivery, state = _deliver(channel, fake, NEW)
@@ -272,6 +280,30 @@ def test_a_kept_number_on_an_issue_by_someone_else_is_forgotten(
     assert fake.operations == ["get", "list", "create"]
     assert (delivery.issue, state.issue) == (2, 2)
     assert (theirs.body, theirs.comments, theirs.state) == (MARKER, [], "open")
+
+
+def test_a_kept_number_on_a_pull_request_is_forgotten(
+    channel: GitHubChannel, fake: FakeGitHub
+) -> None:
+    # The issues API lists pull requests too; one by the bot with the marker is still not ours.
+    pull = fake.add("TLSVigil: 1 entry needs attention", MARKER, pull_request=True)
+
+    delivery, state = _deliver(channel, fake, NEW, _kept(1, WARN))
+
+    assert fake.operations == ["get", "list", "create"]
+    assert (delivery.issue, state.issue) == (2, 2)
+    assert (pull.body, pull.comments) == (MARKER, [])
+
+
+def test_a_listed_issue_with_a_body_of_none_is_not_adopted(
+    channel: GitHubChannel, fake: FakeGitHub
+) -> None:
+    fake.add("TLSVigil: 1 entry needs attention", None)
+
+    delivery, state = _deliver(channel, fake, NEW)
+
+    assert fake.operations == ["list", "create"]
+    assert (delivery.outcome, state.issue) == (DeliveryOutcome.SENT, 2)
 
 
 def test_a_kept_issue_with_a_body_of_none_is_still_read(
@@ -311,8 +343,28 @@ def test_warnings_that_end_while_the_issue_is_closed_post_nothing(
 # Failures
 # ---------------------------------------------------------------------------
 
+# The messages several cases of the table below end with, written once.
 PERMISSION = "the token cannot write issues: the workflow needs permissions: issues: write"
 RATE = "GitHub limits the requests; the next run tries again"
+INVALID = "GitHub sent an answer TLSVigil cannot read"
+
+# One issue of a listing with every field the channel reads, as GitHub writes it.
+LISTED: dict[str, object] = {"number": 1, "state": "open", "user": {"login": "x"}, "body": ""}
+
+
+def _listing(**changes: object) -> Route:
+    """
+    Answer the listing with one issue: :data:`LISTED` with some fields changed or removed.
+
+    Args:
+        **changes (object): The new value of each field; ``...`` removes it.
+
+    Returns:
+        Route: The answer.
+    """
+    issue = {**LISTED, **changes}
+    document = [{key: value for key, value in issue.items() if value is not ...}]
+    return Route(200, json.dumps(document).encode())
 
 
 @pytest.mark.parametrize(
@@ -370,6 +422,43 @@ RATE = "GitHub limits the requests; the next run tries again"
             "GitHub sent an answer TLSVigil cannot read",
         ),
         ("get", Route(503, b"<html>busy</html>"), "GitHub answered HTTP 503"),
+        # Each rule of the table decides alone: the same message, header or status elsewhere.
+        (
+            "update",
+            github_answer(422, "Resource not accessible by integration"),
+            "GitHub answered HTTP 422 (Resource not accessible by integration)",
+        ),
+        (
+            "list",
+            github_answer(500, "busy", {"Retry-After": "60"}),
+            "GitHub answered HTTP 500 (busy)",
+        ),
+        (
+            "list",
+            github_answer(403, "Forbidden", {"X-RateLimit-Remaining": "59"}),
+            "GitHub answered HTTP 403 (Forbidden)",
+        ),
+        (
+            "list",
+            github_answer(404, "Not Found", {"X-Accepted-GitHub-Permissions": "issues=read"}),
+            "the repository does not exist or the token cannot see it",
+        ),
+        ("comment", github_answer(404, "Not Found"), "GitHub answered HTTP 404 (Not Found)"),
+        ("comment", github_answer(410, "Gone"), "GitHub answered HTTP 410 (Gone)"),
+        (
+            "create",
+            github_answer(422, "Validation Failed"),
+            "GitHub answered HTTP 422 (Validation Failed)",
+        ),
+        ("list", Route(500, b"[]"), "GitHub answered HTTP 500"),
+        ("list", Route(422, b'{"message": 5}'), "GitHub answered HTTP 422"),
+        # One field wrong at a time, from an issue the channel reads (the control below).
+        ("list", _listing(number="1"), INVALID),
+        ("list", _listing(number=True), INVALID),
+        ("list", _listing(state=None), INVALID),
+        ("list", _listing(user={}), INVALID),
+        ("list", _listing(user=...), INVALID),
+        ("list", _listing(body=5), INVALID),
     ],
 )
 def test_each_refusal_fails_the_delivery_with_its_message(
@@ -430,6 +519,120 @@ def test_an_api_that_cannot_be_reached_fails_the_delivery(api: str, fake: FakeGi
     assert delivery.message is not None
     assert delivery.message.startswith("não foi possível falar com a API do GitHub: a conexão TLS")
     assert fake.operations == []
+
+
+def test_a_listed_issue_with_every_field_is_read(channel: GitHubChannel, fake: FakeGitHub) -> None:
+    # The control of the listings above that change one field: this one is read, not adopted.
+    fake.answers["list"] = _listing()
+
+    delivery, _ = _deliver(channel, fake, NEW)
+
+    assert fake.operations == ["list", "create"]
+    assert delivery.outcome is DeliveryOutcome.SENT
+
+
+@pytest.mark.parametrize(
+    ("size", "message"),
+    [
+        (1024 * 1024, None),
+        (
+            1024 * 1024 + 1,
+            "the GitHub API could not be reached: the answer is too large "
+            "(the answer is larger than 1024 KiB)",
+        ),
+    ],
+    ids=["1-MiB", "one-byte-more"],
+)
+def test_an_answer_is_read_up_to_1_mib(
+    channel: GitHubChannel, fake: FakeGitHub, size: int, message: str | None
+) -> None:
+    # An empty listing padded with spaces to the size: only the cap can refuse it.
+    fake.answers["list"] = Route(200, b"[" + b" " * (size - 2) + b"]")
+
+    delivery, _ = _deliver(channel, fake, NEW)
+
+    assert delivery.message == message
+
+
+def test_a_silent_api_is_bounded_by_the_timeout(
+    api: str, fake: FakeGitHub, https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    https_server.routes[f"/repos/{REPOSITORY}/issues?state=open&per_page=100"] = Route.silent()
+    settings = GitHubSettings(TOKEN, REPOSITORY)
+    channel = GitHubChannel(settings, timeout=0.3, context=client_context, api_url=api)
+    started = time.monotonic()
+
+    delivery, _ = channel.deliver(NEW, EMPTY, NOW, Lang.EN)
+
+    assert time.monotonic() - started < 2
+    assert delivery.message is not None
+    assert delivery.message.startswith(
+        "the GitHub API could not be reached: the server did not answer within the timeout ("
+    )
+
+
+def test_an_api_root_with_a_trailing_slash_is_the_same_root(
+    api: str, fake: FakeGitHub, client_context: ssl.SSLContext
+) -> None:
+    settings = GitHubSettings(TOKEN, REPOSITORY)
+    channel = GitHubChannel(settings, timeout=5.0, context=client_context, api_url=api + "/")
+
+    delivery, _ = _deliver(channel, fake, NEW)
+
+    # Read on the channel: the local server folds a leading "//" of a path into one "/".
+    assert channel.api_url == api
+    assert fake.operations == ["list", "create"]
+    assert delivery.outcome is DeliveryOutcome.SENT
+
+
+def test_the_default_context_is_the_one_of_every_check(
+    api: str, fake: FakeGitHub, client_context: ssl.SSLContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[ssl.SSLContext] = []
+
+    def context() -> ssl.SSLContext:
+        """
+        Stand for create_context, with the test CA trusted.
+
+        Returns:
+            ssl.SSLContext: The client context of the tests.
+        """
+        made.append(client_context)
+        return client_context
+
+    monkeypatch.setattr(github, "create_context", context)
+    channel = GitHubChannel(GitHubSettings(TOKEN, REPOSITORY), timeout=5.0, api_url=api)
+
+    delivery, _ = _deliver(channel, fake, NEW)
+
+    assert delivery.outcome is DeliveryOutcome.SENT
+    assert made == [client_context]
+
+
+def test_the_text_of_a_failed_request_is_escaped_and_cut(
+    channel: GitHubChannel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing(*args: object, **kwargs: object) -> https.Response:
+        """
+        Fail as a request without an answer does.
+
+        Args:
+            *args (object): Unused.
+            **kwargs (object): Unused.
+
+        Raises:
+            https.RequestError: A failure whose text holds control characters.
+        """
+        raise https.RequestError("other", "odd\x1b[31m\n" + "y" * 300)
+
+    monkeypatch.setattr(https, "request", failing)
+
+    delivery, _ = channel.deliver(NEW, EMPTY, NOW, Lang.EN)
+
+    detail = ("odd\\x1b[31m\\n" + "y" * 300)[:200]
+    assert delivery.message == (
+        f"the GitHub API could not be reached: an unexpected failure ({detail})"
+    )
 
 
 def test_the_token_travels_only_in_the_authorization_header(

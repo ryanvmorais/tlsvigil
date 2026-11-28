@@ -171,6 +171,7 @@ def test_surrounding_whitespace_is_stripped() -> None:
     [
         ("GITHUB_REPOSITORY", "a/b"),
         ("GITHUB_REPOSITORY", "Octo-Org/.github"),
+        ("GITHUB_REPOSITORY", "octo/my-site"),
         ("TLSVIGIL_TELEGRAM_TOKEN", "1:a"),
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "42"),
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "@abcde"),
@@ -178,6 +179,8 @@ def test_surrounding_whitespace_is_stripped() -> None:
         ("TLSVIGIL_SMTP_PASSWORD", "p@ss:wörd;<>"),
         ("TLSVIGIL_SMTP_FROM", "first.last+tag@mail.example.com"),
         ("TLSVIGIL_SMTP_TO", "one@example.com"),
+        # The near miss of the special characters below: RFC 5322 gives "'" no meaning.
+        ("TLSVIGIL_SMTP_FROM", "o'neil@example.com"),
     ],
 )
 def test_each_form_accepts_its_edge(name: str, value: str) -> None:
@@ -207,12 +210,16 @@ def test_a_missing_empty_or_blank_variable_is_named(name: str, value: str | None
     [
         ("GITHUB_TOKEN", "ghs_abc def", "env.invalid.token"),
         ("GITHUB_TOKEN", "ghs_abc\r\nX-Injected: 1", "env.invalid.token"),
+        # A control character that is no whitespace, and whitespace that is no control.
+        ("GITHUB_TOKEN", "ghs_abc" + chr(0x1B) + "def", "env.invalid.token"),
+        ("GITHUB_TOKEN", "ghs_abc" + chr(0xA0) + "def", "env.invalid.token"),
         ("GITHUB_REPOSITORY", "my-site", "env.invalid.repository"),
         ("GITHUB_REPOSITORY", "octo-org/site/extra", "env.invalid.repository"),
         ("GITHUB_REPOSITORY", "octo_org/site", "env.invalid.repository"),
         ("TLSVIGIL_TELEGRAM_TOKEN", "123456789AAEbotToken", "env.invalid.telegram_token"),
         ("TLSVIGIL_TELEGRAM_TOKEN", "bot:AAE", "env.invalid.telegram_token"),
         ("TLSVIGIL_TELEGRAM_TOKEN", "123:AAE/../x", "env.invalid.telegram_token"),
+        ("TLSVIGIL_TELEGRAM_TOKEN", ":AAEbotToken", "env.invalid.telegram_token"),
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "12ab34", "env.invalid.chat_id"),
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "@abcd", "env.invalid.chat_id"),
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "@" + "a" * 33, "env.invalid.chat_id"),
@@ -230,6 +237,8 @@ def test_a_missing_empty_or_blank_variable_is_named(name: str, value: str | None
         ("TLSVIGIL_SMTP_FROM", "alerts@example.com, boss@example.com", "env.invalid.address"),
         ("TLSVIGIL_SMTP_FROM", "al erts@example.com", "env.invalid.address"),
         ("TLSVIGIL_SMTP_FROM", "alerts@example.com\nBcc: x@y.z", "env.invalid.address"),
+        ("TLSVIGIL_SMTP_FROM", "alerts" + chr(0x1B) + "@example.com", "env.invalid.address"),
+        ("TLSVIGIL_SMTP_FROM", "al" + chr(0xA0) + "erts@example.com", "env.invalid.address"),
         ("TLSVIGIL_SMTP_TO", "ops@example.com,", "env.invalid.addresses"),
         ("TLSVIGIL_SMTP_TO", "ops@example.com,,owner@example.org", "env.invalid.addresses"),
         ("TLSVIGIL_SMTP_TO", "ops@example.com, Owner <o@example.org>", "env.invalid.addresses"),
@@ -244,6 +253,16 @@ def test_a_malformed_variable_is_named_and_its_value_never_shown(
     assert _problems(_with(**{name: value})) == [(name, key)]
     for lang in Lang:
         assert value.strip() not in translate(lang, key)
+
+
+# Every character RFC 5322 gives a meaning to in an address, in the order of the module's set.
+@pytest.mark.parametrize("special", list('<>()[],;:"'))
+def test_each_special_character_is_refused_in_an_address(special: str) -> None:
+    # No whitespace around it, so only the set of special characters can refuse the value.
+    value = f"al{special}erts@example.com"
+    assert _problems(_with(TLSVIGIL_SMTP_FROM=value)) == [
+        ("TLSVIGIL_SMTP_FROM", "env.invalid.address")
+    ]
 
 
 def test_every_problem_is_reported_at_once_in_the_order_of_the_table() -> None:
@@ -337,6 +356,12 @@ def test_the_redactor_replaces_a_token_percent_encoded_in_a_url() -> None:
 def test_the_redactor_replaces_an_address_percent_encoded_in_a_query() -> None:
     redacted = Redactor(["ops@example.com"])("GET /?to=ops%40example.com")
     assert redacted == f"GET /?to={REDACTED}"
+
+
+def test_the_redactor_replaces_a_slash_percent_encoded_too() -> None:
+    # urllib leaves "/" as it is by default; in a query string it travels as %2F.
+    redacted = Redactor(["pa/ss word"])("GET /?p=pa%2Fss%20word and pa/ss word")
+    assert redacted == f"GET /?p={REDACTED} and {REDACTED}"
 
 
 def test_the_redactor_replaces_the_longer_of_two_values_whole() -> None:

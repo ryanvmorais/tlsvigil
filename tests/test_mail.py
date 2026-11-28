@@ -10,6 +10,7 @@ the machine's own name, which :mod:`smtplib` would make without a ``local_hostna
 
 from __future__ import annotations
 
+import base64
 import email
 import email.policy
 import socket
@@ -25,13 +26,14 @@ import pytest
 
 from network_guard import NetworkGuard
 from smtp_server import PASSWORD, USERNAME, LocalSMTPServer
+from tlsvigil import https, mail
 from tlsvigil.alerts import Event, EventKind, Finding, Plan
 from tlsvigil.certificate import create_context
 from tlsvigil.config import Channel, SmtpSecurity, SmtpServer
 from tlsvigil.delivery import Delivery, DeliveryOutcome
 from tlsvigil.environment import SmtpSettings
 from tlsvigil.i18n import Lang
-from tlsvigil.mail import MAX_REPLY_LINES, MailChannel
+from tlsvigil.mail import MailChannel
 from tlsvigil.messages import mail_body, mail_subject
 from tlsvigil.state import ChannelState
 
@@ -133,6 +135,43 @@ def _read_back(raw: bytes) -> EmailMessage:
     return message
 
 
+def _b64(text: str) -> str:
+    """
+    Encode a text in base64, as ``AUTH`` sends it.
+
+    Args:
+        text (str): The text.
+
+    Returns:
+        str: Its base64 form.
+    """
+    return base64.b64encode(text.encode()).decode("ascii")
+
+
+# Every form in which the credentials can travel: as they are, and in base64 as AUTH LOGIN sends
+# each one and AUTH PLAIN sends the two together.
+SECRET_FORMS = (
+    USERNAME,
+    PASSWORD,
+    _b64(USERNAME),
+    _b64(PASSWORD),
+    _b64(f"\0{USERNAME}\0{PASSWORD}"),
+)
+
+
+def _secrets_sent(server: LocalSMTPServer) -> list[str]:
+    """
+    Give the forms of the credentials found in what the client sent.
+
+    Args:
+        server (LocalSMTPServer): The server, with what it recorded.
+
+    Returns:
+        list[str]: Each form of :data:`SECRET_FORMS` found in a command line, in that order.
+    """
+    return [form for form in SECRET_FORMS if any(form in line for line in server.commands)]
+
+
 def _no_secret(server: LocalSMTPServer) -> None:
     """
     Assert that the client sent neither ``AUTH`` nor any form of the credentials.
@@ -141,8 +180,7 @@ def _no_secret(server: LocalSMTPServer) -> None:
         server (LocalSMTPServer): The server, with what it recorded.
     """
     assert "AUTH" not in server.verbs
-    sent = " ".join(server.commands)
-    assert USERNAME not in sent and PASSWORD not in sent
+    assert _secrets_sent(server) == []
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +240,9 @@ def test_each_mechanism_the_server_offers_signs_in(
 
     assert delivery.outcome is DeliveryOutcome.SENT
     assert any(line.upper().startswith(f"AUTH {mechanism}") for line in server.commands)
+    # The control of `_no_secret`: a session that signed in sent the credentials in base64.
+    own = SECRET_FORMS[4] if mechanism == "PLAIN" else SECRET_FORMS[2]
+    assert own in _secrets_sent(server)
 
 
 def test_a_plan_without_events_opens_no_session(
@@ -357,9 +398,186 @@ def test_a_reply_that_never_ends_is_refused_at_the_line_cap(
     assert delivery == Delivery(
         Channel.SMTP,
         DeliveryOutcome.FAILED,
-        f"the SMTP server sent a reply longer than {MAX_REPLY_LINES} lines",
+        "the SMTP server sent a reply longer than 100 lines",
     )
     assert state == BEFORE
+
+
+@pytest.mark.parametrize(("padding", "sent"), [(98, True), (99, False)])
+def test_a_reply_of_100_lines_is_read_and_one_of_101_is_refused(
+    smtp: Start, client_context: ssl.SSLContext, padding: int, sent: bool
+) -> None:
+    # Over TLS the EHLO reply is the name, the padding and AUTH: 100 lines, then 101.
+    server = smtp(security="tls", padding=padding)
+
+    delivery, _ = _channel(server, client_context).deliver(NEW, BEFORE, NOW, Lang.EN)
+
+    if sent:
+        assert delivery == Delivery(Channel.SMTP, DeliveryOutcome.SENT)
+    else:
+        assert delivery.message == "the SMTP server sent a reply longer than 100 lines"
+
+
+@pytest.mark.parametrize(
+    ("greeting", "message"),
+    [
+        (b"220 " + b"x" * 8186 + b"\r\n", None),
+        (b"220 " + b"x" * 8187 + b"\r\n", "the SMTP server answered 500 (Line too long.)"),
+        (b"220 " + b"x" * 20_000, "the SMTP server answered 500 (Line too long.)"),
+    ],
+    ids=["8192-bytes", "8193-bytes", "no-line-break"],
+)
+def test_a_reply_line_is_read_up_to_8192_bytes(
+    smtp: Start, client_context: ssl.SSLContext, greeting: bytes, message: str | None
+) -> None:
+    # The longest line counts its line break, as smtplib's own limit does; a line that never
+    # ends is refused at the cap, not left to the deadline.
+    server = smtp(greeting=greeting)
+
+    delivery, _ = _channel(server, client_context, timeout=3.0).deliver(NEW, BEFORE, NOW, Lang.EN)
+
+    assert delivery.message == message
+
+
+def test_a_reply_with_a_broken_code_ends_at_that_line(
+    smtp: Start, client_context: ssl.SSLContext
+) -> None:
+    # The line says a continuation follows, but no reply code can be read: nothing more is read,
+    # so the session ends at once instead of waiting for the deadline.
+    server = smtp(greeting=b"2x0-first line\r\n")
+    started = time.monotonic()
+
+    delivery, state = _channel(server, client_context, timeout=3.0).deliver(
+        NEW, BEFORE, NOW, Lang.EN
+    )
+
+    assert time.monotonic() - started < 2
+    assert delivery == Delivery(
+        Channel.SMTP, DeliveryOutcome.FAILED, "the SMTP server answered -1 (first line)"
+    )
+    assert state == BEFORE
+
+
+def test_a_reset_connection_is_a_closed_connection(
+    smtp: Start, client_context: ssl.SSLContext
+) -> None:
+    server = smtp(behaviour="reset")
+
+    delivery, state = _channel(server, client_context).deliver(NEW, BEFORE, NOW, Lang.EN)
+
+    assert delivery == Delivery(
+        Channel.SMTP, DeliveryOutcome.FAILED, "the SMTP server closed the connection"
+    )
+    assert state == BEFORE
+
+
+def test_a_goodbye_left_unanswered_changes_nothing(
+    smtp: Start, client_context: ssl.SSLContext
+) -> None:
+    server = smtp(behaviour="noquit")
+
+    delivery, state = _channel(server, client_context).deliver(NEW, BEFORE, NOW, Lang.EN)
+
+    assert delivery == Delivery(Channel.SMTP, DeliveryOutcome.SENT)
+    assert state == AFTER
+    assert server.verbs[-1] == "QUIT"
+    assert len(server.messages) == 1
+
+
+class _ScriptedDeadline:
+    """
+    A deadline whose time left is a script: the values given, then the deadline passed.
+
+    It stands for :class:`~tlsvigil.https.Deadline`, of which the session calls only
+    ``remaining``; it does not subclass it, since a frozen dataclass with slots cannot be
+    subclassed with a constructor of its own on every Python the project supports.
+
+    Attributes:
+        given (list[float]): The values :meth:`remaining` returned, in order.
+    """
+
+    def __init__(self, values: list[float]) -> None:
+        """
+        Keep the values to give.
+
+        Args:
+            values (list[float]): The time left at each call, in order.
+        """
+        self._values = values
+        self.given: list[float] = []
+
+    def remaining(self) -> float:
+        """
+        Give the next value of the script, or fail once it ran out.
+
+        Returns:
+            float: The time left.
+
+        Raises:
+            https.RequestError: Once every value was given, as a deadline that passed.
+        """
+        if not self._values:
+            raise https.RequestError("timeout", "the request took longer than 5.0 s")
+        self.given.append(self._values.pop(0))
+        return self.given[-1]
+
+
+@pytest.mark.parametrize("security", ["starttls", "tls"])
+def test_the_time_left_is_set_before_the_connection_and_each_line(
+    smtp: Start,
+    client_context: ssl.SSLContext,
+    monkeypatch: pytest.MonkeyPatch,
+    security: str,
+) -> None:
+    server = smtp(security=security)
+    deadline = _ScriptedDeadline([5.0 - index / 100 for index in range(200)])
+    monkeypatch.setattr(https, "deadline_after", lambda timeout: deadline)
+    timeouts: list[float | None] = []
+    settimeout = socket.socket.settimeout
+
+    def recording(sock: socket.socket, value: float | None) -> None:
+        """
+        Record a socket timeout and set it.
+
+        Args:
+            sock (socket.socket): The socket.
+            value (float | None): The timeout.
+        """
+        timeouts.append(value)
+        settimeout(sock, value)
+
+    monkeypatch.setattr(socket.socket, "settimeout", recording)
+
+    delivery, _ = _channel(server, client_context).deliver(NEW, BEFORE, NOW, Lang.EN)
+
+    assert delivery.outcome is DeliveryOutcome.SENT
+    # The connection takes the first value and every read or write the next one: each value
+    # the deadline gave became a socket timeout, and no other value did.
+    assert len(deadline.given) > 10
+    assert set(timeouts) == set(deadline.given)
+
+
+@pytest.mark.parametrize("security", ["starttls", "tls"])
+def test_a_deadline_that_passes_between_two_lines_ends_the_session(
+    smtp: Start,
+    client_context: ssl.SSLContext,
+    monkeypatch: pytest.MonkeyPatch,
+    security: str,
+) -> None:
+    # Time for the connection only: the deadline has passed when the greeting is read.
+    server = smtp(security=security)
+    monkeypatch.setattr(https, "deadline_after", lambda timeout: _ScriptedDeadline([5.0]))
+
+    delivery, state = _channel(server, client_context).deliver(NEW, BEFORE, NOW, Lang.EN)
+
+    assert delivery == Delivery(
+        Channel.SMTP,
+        DeliveryOutcome.FAILED,
+        "the SMTP server could not be reached: the server did not answer within the timeout "
+        "(the request took longer than 5.0 s)",
+    )
+    assert state == BEFORE
+    _no_secret(server)
 
 
 def test_a_reply_that_drips_lines_is_bounded_by_the_deadline_of_the_whole_session(
@@ -397,6 +615,114 @@ def test_a_closed_port_is_refused(client_context: ssl.SSLContext) -> None:
         "the SMTP server could not be reached: the server refused the connection"
     )
     assert state == BEFORE
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (
+            socket.gaierror(11001, "getaddrinfo failed"),
+            "the SMTP server could not be reached: the name of the server does not resolve "
+            "([Errno 11001] getaddrinfo failed)",
+        ),
+        (
+            ConnectionRefusedError(111, "refused"),
+            "the SMTP server could not be reached: the server refused the connection "
+            "([Errno 111] refused)",
+        ),
+        (
+            TimeoutError("timed out"),
+            "the SMTP server could not be reached: the server did not answer within the timeout "
+            "(timed out)",
+        ),
+        (
+            ssl.SSLError(1, "handshake"),
+            "the SMTP server could not be reached: the TLS connection failed (handshake)",
+        ),
+        (
+            OSError(22, "invalid argument"),
+            "the SMTP server could not be reached: an unexpected failure "
+            "([Errno 22] invalid argument)",
+        ),
+        (OSError(), "the SMTP server could not be reached: an unexpected failure"),
+        (
+            OSError("odd\x1b[31m\n" + "y" * 300),
+            "the SMTP server could not be reached: an unexpected failure "
+            "(" + ("odd\\x1b[31m\\n" + "y" * 300)[:200] + ")",
+        ),
+    ],
+    ids=["dns", "refused", "timeout", "tls", "other", "no-text", "escaped-and-cut"],
+)
+def test_each_failure_to_connect_is_named_by_its_kind(
+    client_context: ssl.SSLContext,
+    monkeypatch: pytest.MonkeyPatch,
+    error: OSError,
+    message: str,
+) -> None:
+    def failing(*args: object, **kwargs: object) -> socket.socket:
+        """
+        Fail as the connection would.
+
+        Args:
+            *args (object): Unused.
+            **kwargs (object): Unused.
+
+        Raises:
+            OSError: The error of the case.
+        """
+        raise error
+
+    monkeypatch.setattr(socket, "create_connection", failing)
+    settings = SmtpSettings(
+        SmtpServer("127.0.0.1", 25, SmtpSecurity.STARTTLS), USERNAME, PASSWORD, SENDER, RECIPIENTS
+    )
+
+    delivery, state = MailChannel(settings, timeout=5.0, context=client_context).deliver(
+        NEW, BEFORE, NOW, Lang.EN
+    )
+
+    assert delivery == Delivery(Channel.SMTP, DeliveryOutcome.FAILED, message)
+    assert state == BEFORE
+
+
+def test_a_session_failure_of_smtplib_names_the_session(
+    smtp: Start, client_context: ssl.SSLContext
+) -> None:
+    # AUTH offered with no mechanism: smtplib gives up with a plain SMTPException.
+    server = smtp(mechanisms=())
+
+    delivery, state = _channel(server, client_context).deliver(NEW, BEFORE, NOW, Lang.EN)
+
+    assert delivery == Delivery(
+        Channel.SMTP,
+        DeliveryOutcome.FAILED,
+        "the SMTP session failed (No suitable authentication method found.)",
+    )
+    assert state == BEFORE
+
+
+def test_the_default_context_is_the_one_of_every_check(
+    smtp: Start, client_context: ssl.SSLContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[ssl.SSLContext] = []
+
+    def context() -> ssl.SSLContext:
+        """
+        Stand for create_context, with the test CA trusted.
+
+        Returns:
+            ssl.SSLContext: The client context of the tests.
+        """
+        made.append(client_context)
+        return client_context
+
+    monkeypatch.setattr(mail, "create_context", context)
+    settings = _channel(smtp(), client_context).settings
+
+    delivery, _ = MailChannel(settings, timeout=5.0).deliver(NEW, BEFORE, NOW, Lang.EN)
+
+    assert delivery.outcome is DeliveryOutcome.SENT
+    assert made == [client_context]
 
 
 # ---------------------------------------------------------------------------
