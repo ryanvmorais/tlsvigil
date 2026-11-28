@@ -299,7 +299,10 @@ def test_invalid_utf8_is_refused(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "data", [b"", b"{", b"not json", b"[1,"], ids=["empty", "open", "text", "array"]
+    "data",
+    # Nested deeper than the parser recurses, and well under the cap.
+    [b"", b"{", b"not json", b"[1,", b"[" * 300_000],
+    ids=["empty", "open", "text", "array", "deeply-nested"],
 )
 def test_invalid_json_is_refused(tmp_path: Path, data: bytes) -> None:
     _refused(_write(tmp_path, data), "state.invalid")

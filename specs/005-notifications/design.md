@@ -228,8 +228,8 @@ surrounding whitespace; an empty value counts as missing.
 | `github` | `GITHUB_REPOSITORY` | `owner/name`: `[A-Za-z0-9-]+/[A-Za-z0-9._-]+` |
 | `telegram` | `TLSVIGIL_TELEGRAM_TOKEN` | `<digits>:<letters, digits, _ and ->` |
 | `telegram` | `TLSVIGIL_TELEGRAM_CHAT_ID` | an integer, possibly negative, or `@` and 5 to 32 letters, digits or `_` |
-| `smtp` | `TLSVIGIL_SMTP_USERNAME` | no control character |
-| `smtp` | `TLSVIGIL_SMTP_PASSWORD` | no control character |
+| `smtp` | `TLSVIGIL_SMTP_USERNAME` | ASCII, no control character (deviation 11) |
+| `smtp` | `TLSVIGIL_SMTP_PASSWORD` | ASCII, no control character (deviation 11) |
 | `smtp` | `TLSVIGIL_SMTP_FROM` | one address (below) |
 | `smtp` | `TLSVIGIL_SMTP_TO` | one or more addresses, separated by commas |
 
@@ -722,6 +722,33 @@ which is what RF-10 guards.
    GitHub leaves the others out; the channel still checks the author, the marker and the pull
    request itself. The tests fill the page with 100 newer issues by another author, and pass the
    cap with 20 bodies of 65,536 characters.
+7. **RNF-04: a body nested deeper than the parser recurses is not JSON.** `json.loads` raises
+   `RecursionError`, not `ValueError`, for a document of a few thousand `[`, well under every
+   cap. The state file reads as empty (`state.invalid`), an answer of GitHub or Telegram is one
+   the channel cannot read, and the `message` of a GitHub refusal is left out, as the RDAP check
+   already does (spec `003`). The tests nest 300,000 levels for the state and GitHub, and 60,000 for
+   Telegram, under its cap of 64 KiB.
+8. **ADR-5: a reason the catalogue does not know reaches GitHub as a code span.** A reason read
+   back from the state, such as the one a change had before, is any string; it was shown through
+   `printable` only, outside the code span, so Markdown in it rendered in the comment. On GitHub it
+   is now a code span like a name; for Telegram and e-mail it stays plain text.
+9. **ADR-3: the kept issue must be the bot's or carry the marker.** The state's number counted on
+   any open issue by the author the state names. It now also needs `github-actions[bot]` as its
+   author, which only a workflow of the repository can be, or a body that starts with the marker,
+   so that with another token, whose login may have opened any issue, the state cannot point the
+   channel at one TLSVigil did not write. An issue by the bot whose body a person emptied is still
+   read.
+10. **ADR-6: the connection to the SMTP server shares the deadline of the session.** `smtplib`
+    connects with `socket.create_connection`, which gives each address of the name the whole
+    timeout again. Both sessions now connect through `https.open_connection` (spec `002`,
+    deviation 8), and the TLS one wraps that socket as `smtplib.SMTP_SSL` does. The test gives a
+    name three addresses on a fake clock: the second gets 4 s of 5, the third none.
+11. **RF-03, RF-10: the SMTP user name and password are ASCII, and an unreadable challenge fails
+    the delivery.** `smtplib` encodes both as ASCII for every `AUTH` mechanism, so another
+    character raised `UnicodeEncodeError` mid-session, past the channel's failures, and ended the
+    delivery to the channels after it. They are now refused with the other forms
+    (`env.invalid.credential`). An `AUTH` challenge that is not base64 raised `binascii.Error` the
+    same way; it now fails the delivery with `mail.invalid`.
 
 ## Implementation notes
 

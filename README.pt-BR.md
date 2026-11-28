@@ -206,8 +206,8 @@ valor dela, e nenhum desses valores chega à saída, ao JSON, ao arquivo de esta
 | `GITHUB_REPOSITORY` | `github` | O repositório da issue, como `dono/nome`; o GitHub Actions preenche |
 | `TLSVIGIL_TELEGRAM_TOKEN` | `telegram` | O token do seu bot, como o BotFather entrega (`123456:ABC-...`) |
 | `TLSVIGIL_TELEGRAM_CHAT_ID` | `telegram` | O chat: o número dele (negativo para um grupo) ou `@` e o nome de um canal público |
-| `TLSVIGIL_SMTP_USERNAME` | `smtp` | O usuário que faz login no servidor |
-| `TLSVIGIL_SMTP_PASSWORD` | `smtp` | A senha dele |
+| `TLSVIGIL_SMTP_USERNAME` | `smtp` | O usuário que faz login no servidor, em ASCII |
+| `TLSVIGIL_SMTP_PASSWORD` | `smtp` | A senha dele, em ASCII |
 | `TLSVIGIL_SMTP_FROM` | `smtp` | O remetente, um endereço sem nome de exibição (`alertas@example.com`) |
 | `TLSVIGIL_SMTP_TO` | `smtp` | Um ou mais destinatários, separados por vírgula |
 

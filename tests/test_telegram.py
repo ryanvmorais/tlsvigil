@@ -209,6 +209,9 @@ def test_a_description_with_a_line_break_is_escaped_and_cut(
         (telegram_answer(500), "Telegram answered HTTP 500"),
         (Route(502, b"<html>Bad Gateway</html>"), "Telegram answered HTTP 502"),
         (Route(200, b"not json"), "Telegram sent an answer TLSVigil cannot read"),
+        # Nested deeper than the parser recurses, under the cap of 64 KiB: a RecursionError on
+        # every system up to 3.13, whose limit is a count; from 3.14 the limit is the stack.
+        (Route(200, b"[" * 60_000), "Telegram sent an answer TLSVigil cannot read"),
         (Route(200, b'{"ok": "true"}'), "Telegram answered HTTP 200"),
         (telegram_answer(400, ""), "Telegram answered HTTP 400"),
         (Route(400, b'{"ok": false, "description": 5}'), "Telegram answered HTTP 400"),
@@ -217,6 +220,7 @@ def test_a_description_with_a_line_break_is_escaped_and_cut(
         "no-description",
         "not-json",
         "ok-not-json",
+        "ok-deeply-nested",
         "ok-not-true",
         "empty-description",
         "description-not-text",

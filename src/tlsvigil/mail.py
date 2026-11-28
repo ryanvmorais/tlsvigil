@@ -17,6 +17,7 @@ the server's reply code and text escaped; a refused recipient is counted, never 
 
 from __future__ import annotations
 
+import binascii
 import contextlib
 import email.policy
 import smtplib
@@ -97,6 +98,27 @@ class _Bounded(smtplib.SMTP):
             raise TimeoutError(error.message) from None
         if self.sock is not None:
             self.sock.settimeout(left)
+
+    def _dial(self, host: str, port: int) -> socket.socket:
+        """
+        Connect to the server, every address within the deadline of the session.
+
+        :meth:`smtplib.SMTP._get_socket` calls :func:`socket.create_connection`, which gives each
+        address of the name the whole timeout again; :func:`~tlsvigil.https.open_connection`
+        gives each only the time left, as every check connects (spec 002, deviation 8).
+
+        Args:
+            host (str): The server.
+            port (int): Its port.
+
+        Returns:
+            socket.socket: The connected socket, its timeout set to the time left.
+
+        Raises:
+            TimeoutError: When the deadline passes before an address accepts.
+            OSError: The error of the last address tried, or the resolver's.
+        """
+        return https.open_connection(host, port, self.deadline)
 
     def send(self, s: Buffer | str) -> None:
         """
@@ -210,6 +232,20 @@ class _BoundedSMTP(_Bounded):
         self.deadline = deadline
         super().__init__(host, port, LOCAL_HOSTNAME, deadline.remaining())
 
+    def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
+        """
+        Connect within the deadline, in place of :mod:`smtplib`'s own connection.
+
+        Args:
+            host (str): The server.
+            port (int): Its port.
+            timeout (float): :mod:`smtplib`'s timeout, unused: the deadline bounds the connection.
+
+        Returns:
+            socket.socket: The connected socket.
+        """
+        return self._dial(host, port)
+
 
 class _BoundedSMTPSSL(_Bounded, smtplib.SMTP_SSL):
     """A session that is TLS from the first byte."""
@@ -230,6 +266,29 @@ class _BoundedSMTPSSL(_Bounded, smtplib.SMTP_SSL):
         smtplib.SMTP_SSL.__init__(
             self, host, port, LOCAL_HOSTNAME, timeout=deadline.remaining(), context=context
         )
+
+    def _get_socket(self, host: str, port: int, timeout: float) -> ssl.SSLSocket:
+        """
+        Connect within the deadline and verify the server, as :class:`smtplib.SMTP_SSL` does.
+
+        Args:
+            host (str): The server.
+            port (int): Its port.
+            timeout (float): :mod:`smtplib`'s timeout, unused: the deadline bounds the connection.
+
+        Returns:
+            ssl.SSLSocket: The socket over TLS, the server's certificate verified for ``host``.
+
+        Raises:
+            ssl.SSLError: When the handshake or the verification fails.
+        """
+        sock = self._dial(host, port)
+        try:
+            # The handshake runs under the time left, which open_connection set as the timeout.
+            return self.context.wrap_socket(sock, server_hostname=host)
+        except BaseException:
+            sock.close()
+            raise
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +351,9 @@ def _failure(error: BaseException, lang: Lang) -> str:
     # smtplib's exceptions are OSErrors, so they come before the connection failures.
     if isinstance(error, _NoStartTLS):
         return translate(lang, "mail.no_starttls")
+    if isinstance(error, binascii.Error):
+        # smtplib decodes an AUTH challenge as base64, and raises this one when it is not.
+        return translate(lang, "mail.invalid")
     if isinstance(error, ReplyTooLong):
         return translate(lang, "mail.too_long", limit=MAX_REPLY_LINES)
     if isinstance(error, smtplib.SMTPRecipientsRefused):
@@ -436,7 +498,7 @@ class MailChannel:
                     session.quit()
             finally:
                 session.close()
-        except (OSError, _NoStartTLS) as error:
+        except (OSError, _NoStartTLS, binascii.Error) as error:
             return False, _failure(error, lang)
         if refused:
             # The others got it: told once, so a repeat would reach them twice.

@@ -466,9 +466,9 @@ MESSAGES: Final[Mapping[str, Mapping[Lang, str]]] = {
             "ou '@' e um nome de 5 a 32 letras, dígitos ou '_'"
         ),
     },
-    "env.invalid.text": {
-        Lang.EN: "must not contain control characters",
-        Lang.PT_BR: "não pode ter caracteres de controle",
+    "env.invalid.credential": {
+        Lang.EN: "must hold ASCII characters only, and no control character",
+        Lang.PT_BR: "só pode ter caracteres ASCII, sem caracteres de controle",
     },
     "env.invalid.address": {
         Lang.EN: "must be one e-mail address written as name@domain, without a display name",
@@ -691,6 +691,10 @@ MESSAGES: Final[Mapping[str, Mapping[Lang, str]]] = {
     "mail.reply": {
         Lang.EN: "the SMTP server answered {code}",
         Lang.PT_BR: "o servidor SMTP respondeu {code}",
+    },
+    "mail.invalid": {
+        Lang.EN: "the SMTP server sent a reply TLSVigil cannot read",
+        Lang.PT_BR: "o servidor SMTP enviou uma resposta que o TLSVigil não consegue ler",
     },
     "mail.header": {
         Lang.EN: "a header of the e-mail would hold a line break, so nothing was sent",

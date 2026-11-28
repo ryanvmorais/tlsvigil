@@ -176,7 +176,8 @@ def test_surrounding_whitespace_is_stripped() -> None:
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "42"),
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "@abcde"),
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "@" + "a" * 32),
-        ("TLSVIGIL_SMTP_PASSWORD", "p@ss:wörd;<>"),
+        # Every printable ASCII character, a space between two of them.
+        ("TLSVIGIL_SMTP_PASSWORD", "p@ss w" + "".join(map(chr, range(0x21, 0x7F)))),
         ("TLSVIGIL_SMTP_FROM", "first.last+tag@mail.example.com"),
         ("TLSVIGIL_SMTP_TO", "one@example.com"),
         # The near miss of the special characters below: RFC 5322 gives "'" no meaning.
@@ -224,9 +225,12 @@ def test_a_missing_empty_or_blank_variable_is_named(name: str, value: str | None
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "@abcd", "env.invalid.chat_id"),
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "@" + "a" * 33, "env.invalid.chat_id"),
         ("TLSVIGIL_TELEGRAM_CHAT_ID", "--5", "env.invalid.chat_id"),
-        ("TLSVIGIL_SMTP_USERNAME", "user\x00name", "env.invalid.text"),
-        ("TLSVIGIL_SMTP_PASSWORD", "pass\nword", "env.invalid.text"),
-        ("TLSVIGIL_SMTP_PASSWORD", "pass\x85word", "env.invalid.text"),
+        ("TLSVIGIL_SMTP_USERNAME", "user\x00name", "env.invalid.credential"),
+        ("TLSVIGIL_SMTP_PASSWORD", "pass\nword", "env.invalid.credential"),
+        ("TLSVIGIL_SMTP_PASSWORD", "pass\x85word", "env.invalid.credential"),
+        # smtplib sends both as ASCII only, so a letter beyond it would fail the session.
+        ("TLSVIGIL_SMTP_USERNAME", "us" + chr(0xE9) + "r", "env.invalid.credential"),
+        ("TLSVIGIL_SMTP_PASSWORD", "p@ss:w" + chr(0xF6) + "rd", "env.invalid.credential"),
         ("TLSVIGIL_SMTP_FROM", "alerts.example.com", "env.invalid.address"),
         ("TLSVIGIL_SMTP_FROM", "alerts@@example.com", "env.invalid.address"),
         ("TLSVIGIL_SMTP_FROM", "a@b@example.com", "env.invalid.address"),

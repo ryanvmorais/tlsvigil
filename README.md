@@ -207,8 +207,8 @@ value, and none of these values reaches the output, the JSON, the state file or 
 | `GITHUB_REPOSITORY` | `github` | The repository of the issue, as `owner/name`; GitHub Actions sets it |
 | `TLSVIGIL_TELEGRAM_TOKEN` | `telegram` | The token of your bot, as BotFather gives it (`123456:ABC-...`) |
 | `TLSVIGIL_TELEGRAM_CHAT_ID` | `telegram` | The chat: its number (negative for a group) or `@` and the name of a public channel |
-| `TLSVIGIL_SMTP_USERNAME` | `smtp` | The user name that signs in to the server |
-| `TLSVIGIL_SMTP_PASSWORD` | `smtp` | Its password |
+| `TLSVIGIL_SMTP_USERNAME` | `smtp` | The user name that signs in to the server, in ASCII |
+| `TLSVIGIL_SMTP_PASSWORD` | `smtp` | Its password, in ASCII |
 | `TLSVIGIL_SMTP_FROM` | `smtp` | The sender, a bare address (`alerts@example.com`, no display name) |
 | `TLSVIGIL_SMTP_TO` | `smtp` | One or more recipients, separated by commas |
 

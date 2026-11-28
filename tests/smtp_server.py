@@ -48,7 +48,9 @@ _MAX_LINE: Final = 4096
 # How the connection becomes TLS, as `SmtpSecurity` names it.
 type Security = Literal["tls", "starttls"]
 # How the server answers a connection: properly, or one way of misbehaving.
-type Behaviour = Literal["normal", "silent", "endless", "busy", "hangup", "reset", "noquit", "drip"]
+type Behaviour = Literal[
+    "normal", "silent", "endless", "busy", "hangup", "reset", "noquit", "drip", "garbled"
+]
 
 
 class _Ended(Exception):
@@ -103,7 +105,8 @@ class LocalSMTPServer:
                 with ``554`` and closes; ``hangup`` closes without a word after the first
                 command; ``reset`` resets the connection (a TCP RST) after the first command;
                 ``noquit`` closes without a word on ``QUIT``; ``drip`` sends its greeting
-                one byte at a time.
+                one byte at a time; ``garbled`` sends each ``AUTH`` challenge as text that is
+                not base64.
             interval (float): The seconds between two lines of ``endless``, or two bytes
                 of ``drip``.
             refuse (frozenset[str]): The sender ``MAIL`` refuses with ``553``, and the
@@ -446,7 +449,11 @@ class _Session:
         Returns:
             str: The client's answer, still in base64.
         """
-        self._reply(334, base64.b64encode(prompt.encode()).decode("ascii"))
+        if self.harness.behaviour == "garbled":
+            # One character: no base64 text has a length of one more than a multiple of 4.
+            self._reply(334, "x")
+        else:
+            self._reply(334, base64.b64encode(prompt.encode()).decode("ascii"))
         return self._text()
 
     def _auth(self, argument: str) -> None:

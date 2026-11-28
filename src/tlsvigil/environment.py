@@ -201,8 +201,8 @@ def read_settings(notifications: Notifications, environ: Mapping[str, str]) -> C
     if Channel.SMTP in notifications.channels:
         if notifications.smtp is None:
             raise ValueError("the smtp channel is listed without its [notifications.smtp] table")
-        username = reader.read(SMTP_USERNAME, _is_text, "env.invalid.text")
-        password = reader.read(SMTP_PASSWORD, _is_text, "env.invalid.text")
+        username = reader.read(SMTP_USERNAME, _is_credential, "env.invalid.credential")
+        password = reader.read(SMTP_PASSWORD, _is_credential, "env.invalid.credential")
         sender = reader.read(SMTP_FROM, _is_address, "env.invalid.address")
         recipients = reader.read(SMTP_TO, _is_address_list, "env.invalid.addresses")
         smtp = SmtpSettings(
@@ -277,9 +277,12 @@ def _has_control(value: str) -> bool:
     return any(unicodedata.category(char) == "Cc" for char in value)
 
 
-def _is_text(value: str) -> bool:
+def _is_credential(value: str) -> bool:
     """
-    Accept a user name or a password: anything without a control character.
+    Accept a user name or a password: ASCII without a control character.
+
+    :mod:`smtplib` encodes both as ASCII for every ``AUTH`` mechanism, so any other character
+    would fail the session instead of being sent.
 
     Args:
         value (str): The stripped value.
@@ -287,7 +290,7 @@ def _is_text(value: str) -> bool:
     Returns:
         bool: Whether the value has the form.
     """
-    return not _has_control(value)
+    return value.isascii() and not _has_control(value)
 
 
 def _is_token(value: str) -> bool:
