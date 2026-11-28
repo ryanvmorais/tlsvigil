@@ -13,10 +13,11 @@ from __future__ import annotations
 import base64
 import email
 import email.policy
+import io
 import socket
 import ssl
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Buffer, Callable, Iterator
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
@@ -520,6 +521,85 @@ class _ScriptedDeadline:
             raise https.RequestError("timeout", "the request took longer than 5.0 s")
         self.given.append(self._values.pop(0))
         return self.given[-1]
+
+
+class _Chunks(io.RawIOBase):
+    """
+    A raw stream that gives one chunk per read, as a socket gives what has arrived so far.
+
+    Attributes:
+        seen (list[int]): How many times the deadline had been asked at each read.
+    """
+
+    def __init__(self, chunks: list[bytes], deadline: _ScriptedDeadline) -> None:
+        """
+        Keep the chunks to give.
+
+        Args:
+            chunks (list[bytes]): What each read gives, in order; then the end of the stream.
+            deadline (_ScriptedDeadline): The deadline of the session, to see it asked first.
+        """
+        self._chunks = chunks
+        self._deadline = deadline
+        self.seen: list[int] = []
+
+    def readable(self) -> bool:
+        """
+        Tell that the stream can be read.
+
+        Returns:
+            bool: Always ``True``.
+        """
+        return True
+
+    def readinto(self, buffer: Buffer) -> int:
+        """
+        Give the next chunk, or nothing once they ran out.
+
+        Args:
+            buffer (Buffer): Where to write it; larger than any chunk of the tests.
+
+        Returns:
+            int: The length of the chunk.
+        """
+        self.seen.append(len(self._deadline.given))
+        chunk = self._chunks.pop(0) if self._chunks else b""
+        memoryview(buffer).cast("B")[: len(chunk)] = chunk
+        return len(chunk)
+
+
+@pytest.mark.parametrize(
+    ("chunks", "lines"),
+    [
+        ([b"220 o", b"k\r\n"], [b"220 ok\r\n"]),
+        ([b"220 ok\r", b"\n250 next\r\n"], [b"220 ok\r\n", b"250 next\r\n"]),
+        ([b"220 " + b"x" * 8188, b"\r\n"], [b"220 " + b"x" * 8188 + b"\r", b"\n"]),
+        ([b"220 par"], [b"220 par"]),
+    ],
+    ids=["split", "line-break-first", "cap-between-reads", "ended"],
+)
+def test_a_line_is_read_across_reads_of_the_socket_up_to_the_cap(
+    chunks: list[bytes], lines: list[bytes]
+) -> None:
+    # One read of the socket per round, with the time left set before each: a line split over
+    # reads is joined, a line break at the start of a read ends the line before it, and the
+    # line stops at 8,193 bytes even when 8,192 came in one read (getreply refuses it then).
+    deadline = _ScriptedDeadline([5.0] * 20)
+    raw = _Chunks(chunks, deadline)
+    session = mail._Bounded.__new__(mail._Bounded)
+    # The session reads only `remaining` of its deadline; the script stands for it.
+    session.deadline = deadline  # type: ignore[assignment]
+    session.sock = None
+    session.file = io.BufferedReader(raw, buffer_size=16_384)
+
+    read = []
+    while line := session._readline():
+        read.append(line)
+
+    assert read == lines
+    # Every read of the stream came after one more look at the deadline than the read before.
+    assert raw.seen and raw.seen[0] >= 1
+    assert all(later > earlier for earlier, later in zip(raw.seen, raw.seen[1:], strict=False))
 
 
 @pytest.mark.parametrize("security", ["starttls", "tls"])
