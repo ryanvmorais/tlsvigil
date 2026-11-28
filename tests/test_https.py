@@ -10,6 +10,7 @@ own (RNF-02, RNF-05).
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 import ssl
@@ -558,3 +559,61 @@ def test_an_answer_http_client_cannot_parse_is_another_error(
 
     assert caught.value.kind == "other"
     assert caught.value.message == "got more than 100 headers"
+
+
+# ---------------------------------------------------------------------------
+# The text of a failure
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (ValueError("bad"), "bad"),
+        (ValueError(), "ValueError"),
+        (RecursionError(), "RecursionError"),
+    ],
+    ids=["text", "no-text", "no-text-recursion"],
+)
+def test_a_failure_without_text_is_named_by_its_type(exc: BaseException, expected: str) -> None:
+    """The message of an error result is never empty."""
+    assert https.exception_message(exc) == expected
+
+
+@pytest.mark.parametrize(
+    ("length", "kept"),
+    [
+        pytest.param(https.MESSAGE_CAP, https.MESSAGE_CAP, id="at the cap"),
+        pytest.param(https.MESSAGE_CAP + 1, https.MESSAGE_CAP - 3, id="one over the cap"),
+    ],
+)
+def test_a_text_over_the_cap_is_cut_and_marked(length: int, kept: int) -> None:
+    """A text of the cap is kept whole; one character more cuts it, the mark inside the cap."""
+    cut = https.cap_message("x" * length)
+
+    assert cut == "x" * kept + ("..." if kept < length else "")
+    assert len(cut) <= https.MESSAGE_CAP
+
+
+def test_a_long_status_line_reaches_the_error_cut_at_the_cap(
+    monkeypatch: pytest.MonkeyPatch, client_context: ssl.SSLContext
+) -> None:
+    # http.client quotes the status line it could not parse, up to 64 KiB of the server's bytes.
+    def exchange(*args: object) -> Response:
+        """Fail the way http.client does on a status line of 70,000 characters."""
+        raise http.client.BadStatusLine("x" * 70_000)
+
+    monkeypatch.setattr(https, "_exchange", exchange)
+
+    with pytest.raises(RequestError) as caught:
+        request(
+            "GET",
+            "https://127.0.0.1/",
+            cap=CAP,
+            deadline=deadline_after(TIMEOUT),
+            context=client_context,
+        )
+
+    assert caught.value.kind == "other"
+    assert len(caught.value.message) == https.MESSAGE_CAP
+    assert caught.value.message.endswith("...")

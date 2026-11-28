@@ -400,6 +400,22 @@ runner reports as `untrusted` can verify on a Windows machine that has the inter
    timeout. The tests resolve a name to three addresses that fail slowly on a fake clock
    (`slow_addresses` in `conftest.py`) and record the timeout the handshake runs under; the
    failures of deviation 6 are injected at `socket.socket.connect`.
+9. **RF-06: a host is also a name the `idna` codec encodes, with no character that cannot be
+   printed.** The resolver and the SNI name encode a host with the `idna` codec, which refuses an
+   empty label (`a..b`, a dot alone) and a label of 64 characters or more with `UnicodeError`, a
+   `ValueError` and not an `OSError`, so such a host escaped the check instead of becoming a
+   result. `validate_host` now refuses it, and any character `str.isprintable` refuses (NUL, a
+   zero-width or a direction mark, which would hide the name checked), as `HostProblem.NOT_A_NAME`.
+   A trailing dot, a label of 63 characters and a name outside ASCII stay valid.
+10. **RF-01: the expiry is counted from the epoch, not read by `datetime.fromtimestamp`.** On
+    Windows, `fromtimestamp` stops at the year 3000 with an `OSError`, and a certificate may
+    expire as late as 31 December 9999 (the last second X.509 can write); the error escaped the
+    check and ended the whole run. The date is now the epoch plus the seconds of `notAfter`, the
+    same value on every system.
+11. **RF-04: the text of a failure is cut at `https.MESSAGE_CAP`.** The message of a result is the
+    library's text, and `http.client` quotes a status line of up to 64 KiB; every message the
+    check keeps, the verification message included, now goes through `https.cap_message`, which
+    keeps 300 characters at most and ends a cut text with `...` (spec `003`, deviation 10).
 
 ## Implementation notes
 

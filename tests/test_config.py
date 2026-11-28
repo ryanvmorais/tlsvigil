@@ -569,6 +569,13 @@ _HOST = 'certificates.hosts = ["example.com"]\n'
             "certificates.hosts[1].host",
             "host.url_or_path",
         ),
+        ('certificates.hosts = ["example..com"]\n', "certificates.hosts[1]", "host.not_a_name"),
+        # TOML writes a NUL as an escape; the check never sees it.
+        (
+            'certificates.hosts = [{ host = "example\\u0000.com" }]\n',
+            "certificates.hosts[1].host",
+            "host.not_a_name",
+        ),
         # The bracket syntax of ADR-8.
         ('certificates.hosts = ["[::1"]\n', "certificates.hosts[1]", "config.host_syntax"),
         # Unclosed, around what is not an address: the missing ']' is the problem named.
