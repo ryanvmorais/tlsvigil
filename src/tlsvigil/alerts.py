@@ -250,7 +250,7 @@ def _answer(
     if status == "error":
         runs = error_runs.get(key, 0) + 1
         # One failure is often the network of the runner, not the host: only the second
-        # `error` in a row is told (requirements, resolved decision 6).
+        # `error` in a row is told (requirements, resolved decision 3).
         if runs == 1:
             return Mark.HOLD, runs
         return Finding(key, name, status, reason), runs
