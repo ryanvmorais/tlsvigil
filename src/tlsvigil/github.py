@@ -24,6 +24,7 @@ import ssl
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Final
+from urllib.parse import quote
 
 from tlsvigil import __version__, https
 from tlsvigil.alerts import Plan
@@ -59,13 +60,15 @@ API_VERSION: Final = "2026-03-10"
 # The author of an issue a workflow opens with its own token; only such a run can be it (ADR-3).
 BOT_LOGIN: Final = "github-actions[bot]"
 
-# The largest answer read: a page of 100 issues with long bodies fits well inside.
+# The largest answer read: one issue, or the page of the bot's open issues, of which TLSVigil
+# keeps one; a body is at most 65,536 characters.
 MAX_ANSWER_BYTES: Final = 1024 * 1024
 
 # GitHub's own `message` is cut to this many characters before it reaches a message.
 MAX_MESSAGE_CHARS: Final = 200
 
-# The most issues the adoption reads: one page, so the requests stay bounded (RNF-05).
+# The most issues the adoption reads: one page of the bot's, so the requests stay bounded
+# (RNF-05).
 _PAGE_SIZE: Final = 100
 
 # The answers that say an issue is gone: deleted, or moved to another repository.
@@ -368,7 +371,10 @@ class GitHubChannel:
             elif response.status not in _GONE:
                 raise _Failed(_failure(response, lang, repository_level=False, create=False))
 
-        path = f"/repos/{repository}/issues?state=open&per_page={_PAGE_SIZE}"
+        # Only the bot's own issues: anyone may open issues in a public repository, and theirs
+        # would otherwise fill the one page read, or push it past the cap of the answer.
+        creator = quote(BOT_LOGIN, safe="")
+        path = f"/repos/{repository}/issues?state=open&creator={creator}&per_page={_PAGE_SIZE}"
         response = self._send("GET", path, lang)
         if not 200 <= response.status < 300:
             raise _Failed(_failure(response, lang, repository_level=True, create=False))

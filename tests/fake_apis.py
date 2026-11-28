@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from typing import Final, Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from http_server import LocalHTTPServer, RecordedRequest, Route
 from tlsvigil import __version__
@@ -50,6 +50,10 @@ USER_AGENT: Final = f"tlsvigil/{__version__}"
 
 # The issue numbers that get a route: more than any test opens.
 _NUMBERS: Final = range(1, 41)
+
+# The query of the list the channel sends, and the same without the filter on the author.
+_LIST_QUERY: Final = f"state=open&creator={quote(BOT_LOGIN, safe='')}&per_page=100"
+_ANY_AUTHOR_QUERY: Final = "state=open&per_page=100"
 
 # The kinds of request the channel sends.
 type Operation = Literal["get", "list", "create", "comment", "update"]
@@ -136,6 +140,8 @@ class FakeGitHub:
         operations (list[Operation]): The kinds of request received, in order.
         server (LocalHTTPServer | None): The server it was installed on, whose record also
             holds the requests to a path the fake does not answer.
+        honours_creator (bool): Whether the list keeps only the issues of the ``creator`` it
+            names, as the API does; a test turns it off to reach the channel's own check.
     """
 
     def __init__(self) -> None:
@@ -146,6 +152,7 @@ class FakeGitHub:
         self.answers: dict[Operation, Route] = {}
         self.problems: list[str] = []
         self.operations: list[Operation] = []
+        self.honours_creator = True
         self._next = 1
 
     def add(self, title: str = "an issue", body: str | None = "", **fields: object) -> FakeIssue:
@@ -178,7 +185,7 @@ class FakeGitHub:
         """
         base = f"/repos/{REPOSITORY}/issues"
         route = Route.handled(self._handle)
-        paths = [base, f"{base}?state=open&per_page=100"]
+        paths = [base, f"{base}?{_LIST_QUERY}", f"{base}?{_ANY_AUTHOR_QUERY}"]
         for number in _NUMBERS:
             paths += [f"{base}/{number}", f"{base}/{number}/comments"]
         server.routes.update(dict.fromkeys(paths, route))
@@ -228,7 +235,7 @@ class FakeGitHub:
         parts = urlsplit(request.path)
         rest = parts.path.removeprefix(f"/repos/{REPOSITORY}/issues").strip("/").split("/")
         match request.method, rest:
-            case "GET", [""] if parts.query == "state=open&per_page=100":
+            case "GET", [""] if parts.query in (_LIST_QUERY, _ANY_AUTHOR_QUERY):
                 return "list", None
             case "POST", [""]:
                 return "create", None
@@ -259,9 +266,12 @@ class FakeGitHub:
         document = json.loads(request.body) if request.body else {}
         if operation == "list":
             listed = [issue for issue in self.issues.values() if issue.state == "open"]
-            # Newest first, as the API sorts by default.
+            creator = parse_qs(urlsplit(request.path).query).get("creator")
+            if creator and self.honours_creator:
+                listed = [issue for issue in listed if issue.author == creator[0]]
+            # Newest first, as the API sorts by default, and one page of 100 at most.
             listed.sort(key=lambda issue: issue.number, reverse=True)
-            body = json.dumps([issue.document() for issue in listed]).encode()
+            body = json.dumps([issue.document() for issue in listed[:100]]).encode()
             return Route(200, body, {"Content-Type": "application/json"})
         if operation == "create":
             issue = self.add(document["title"], document["body"])

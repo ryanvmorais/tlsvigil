@@ -29,6 +29,9 @@ from tlsvigil.i18n import Lang
 from tlsvigil.messages import MARKER
 from tlsvigil.state import ChannelState
 
+# The list of the adoption: only the bot's open issues, one page.
+LIST_QUERY = "state=open&creator=github-actions%5Bbot%5D&per_page=100"
+
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)
 
 WARN = Finding(
@@ -249,6 +252,8 @@ def test_a_deleted_transferred_or_missing_issue_is_forgotten(
 def test_only_tlsvigils_issue_is_adopted_and_the_others_are_left_untouched(
     channel: GitHubChannel, fake: FakeGitHub
 ) -> None:
+    # An API that ignored the filter on the author: the channel's own check still applies.
+    fake.honours_creator = False
     # Each other kind is older than ours, so only its own rule keeps it from being adopted.
     by_person = fake.add("TLSVigil: 1 entry needs attention", MARKER, author="someone")
     no_marker = fake.add("TLSVigil: 1 entry needs attention", "written by hand")
@@ -267,6 +272,38 @@ def test_only_tlsvigils_issue_is_adopted_and_the_others_are_left_untouched(
         assert other.comments == []
         assert other.body in (MARKER, "written by hand")
         assert other.state == "open"
+
+
+def test_issues_by_others_that_fill_the_page_do_not_hide_ours(
+    channel: GitHubChannel, fake: FakeGitHub
+) -> None:
+    ours = fake.add("TLSVigil: 1 entry needs attention", MARKER)
+    # Anyone may open issues in a public repository; a hundred newer ones fill a page.
+    for _ in range(100):
+        fake.add("an issue", "a question", author="someone")
+
+    delivery, state = _deliver(channel, fake, NEW)
+
+    assert fake.operations == ["list", "comment", "update"]
+    assert (delivery.issue, state.issue) == (ours.number, ours.number)
+    assert fake.server is not None
+    listed = [request.path for request in fake.server.requests if request.method == "GET"]
+    assert listed == [f"/repos/{REPOSITORY}/issues?{LIST_QUERY}"]
+
+
+def test_long_issues_by_others_do_not_push_the_list_past_its_cap(
+    channel: GitHubChannel, fake: FakeGitHub
+) -> None:
+    ours = fake.add("TLSVigil: 1 entry needs attention", MARKER)
+    # Twenty bodies of GitHub's largest size: more than the cap of the answer together.
+    for _ in range(20):
+        fake.add("an issue", "x" * 65_536, author="someone")
+
+    delivery, state = _deliver(channel, fake, NEW)
+
+    assert delivery.outcome is DeliveryOutcome.SENT
+    assert (delivery.issue, state.issue) == (ours.number, ours.number)
+    assert len(ours.comments) == 1
 
 
 def test_a_kept_number_on_an_issue_by_someone_else_is_forgotten(
@@ -557,7 +594,7 @@ def test_an_answer_is_read_up_to_1_mib(
 def test_a_silent_api_is_bounded_by_the_timeout(
     api: str, fake: FakeGitHub, https_server: LocalHTTPServer, client_context: ssl.SSLContext
 ) -> None:
-    https_server.routes[f"/repos/{REPOSITORY}/issues?state=open&per_page=100"] = Route.silent()
+    https_server.routes[f"/repos/{REPOSITORY}/issues?{LIST_QUERY}"] = Route.silent()
     settings = GitHubSettings(TOKEN, REPOSITORY)
     channel = GitHubChannel(settings, timeout=0.3, context=client_context, api_url=api)
     started = time.monotonic()
