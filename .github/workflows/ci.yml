@@ -2,8 +2,9 @@
 # quality gate (.githooks/pre-commit) so that a green check means the same as a clean checkout:
 #   quality   ruff, black, mypy and pytest on every Python the classifiers claim, 3.12 (the floor)
 #             to 3.15 (the newest stable), on Linux and on Windows
-#   package   `uv build`: the metadata renders on PyPI, the wheel has no runtime dependency, and
-#             it installs and runs in a clean environment (the release ships this exact build)
+#   package   `uv build`: the metadata renders on PyPI, scripts/check-package.py finds the sdist,
+#             the wheel and the README right (no runtime dependency among them), and the wheel
+#             installs and runs in a clean environment; release.yml checks its own build the same way
 #   security  pip-audit over uv.lock (known CVEs in the locked graph)
 #   shell     shellcheck over the versioned Git hook
 #   action    the Action itself (`uses: ./`) on Linux, Windows and macOS, with the runner's own
@@ -107,14 +108,12 @@ jobs:
       - name: The metadata renders on PyPI
         run: uvx --exclude-newer "7 days" twine check --strict dist/*
 
-      # Zero runtime dependencies is a design decision (ADR-1, standard library only): a
-      # `Requires-Dist` line in the wheel means someone added a dependency by accident.
-      - name: The wheel declares no runtime dependency
-        run: |
-          if unzip -p dist/*.whl '*.dist-info/METADATA' | grep -E '^Requires-Dist:'; then
-            echo "::error::the wheel declares a runtime dependency; TLSVigil must stay dependency-free"
-            exit 1
-          fi
+      # The sdist holds no repository content, the wheel holds every module and the licence, the
+      # README PyPI shows has no relative link, and the wheel declares no runtime dependency:
+      # zero dependencies is a design decision (ADR-1, standard library only), so a
+      # `Requires-Dist` line means someone added one by accident. The release runs the same script.
+      - name: The package is what a release should ship
+        run: uv run --no-project python scripts/check-package.py dist
 
       - name: The wheel installs in a clean environment and runs
         run: |

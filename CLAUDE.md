@@ -53,8 +53,8 @@ uv run ruff check --fix . && uv run black .
 # Activate the versioned pre-commit hook (once per clone)
 git config core.hooksPath .githooks
 
-# Build the sdist and wheel locally (the CI `package` job does the same)
-uv build
+# Build the sdist and wheel locally and check them (the CI `package` job does the same)
+uv build && uv run --no-project python scripts/check-package.py dist
 ```
 
 ## Environment variables
@@ -115,9 +115,11 @@ tests/              # pytest; the CLI is driven through main(argv), and the docs
 specs/              # spec-driven development: requirements → design → tasks per feature
 docs/               # stack.md: each technology and why it was chosen;
                     #   images/: the logo (one evenodd <path>) and the social preview
+scripts/            # check-package.py: the sdist, the wheel and the PyPI README (CI and release)
 .githooks/          # versioned pre-commit hook (core.hooksPath)
 .claude/            # Claude Code hooks: format on edit, validate at turn end, guard uv.lock
-.github/            # CI, CodeQL, dependency review, weekly pip-audit, Dependabot, templates
+.github/            # CI, release (PyPI), CodeQL, dependency review, weekly pip-audit, Dependabot,
+                    #   templates
 action.yml          # the composite Action: restore the state, run action.py, save the state
 template/           # the template repository's files: tlsvigil.toml, the daily workflow pinned
                     #   to this Action, Dependabot, README.md and README.pt-BR.md
@@ -161,7 +163,8 @@ for word.
 | `README.md` or `README.pt-BR.md` | the two READMEs rule below, `tests/test_readme_pt_br.py` (headings and table rows, the variables and the Action's inputs too), `tests/test_readme_config.py` (the one `toml` block, `[notifications]` included) and `tests/test_action_files.py` (the workflow block and the inputs and output tables) |
 | `action.yml` or `src/tlsvigil/action.py` | spec `006` (ADR-1 to ADR-5, ADR-8); `tests/test_action_files.py` holds the inputs to `action.INPUTS`, every `uses:` to a SHA, no `${{` in a `run:`; an input added or renamed changes the inputs table of both READMEs |
 | `template/` (the workflow, `tlsvigil.toml`, its READMEs) | spec `006` (RF-08, RF-09, ADR-7; deviations 6 and 7); a change to the workflow is copied into the `## GitHub Actions` block of both READMEs, which `tests/test_action_files.py` compares word for word |
-| `.github/workflows/` | the comments at the top of each workflow; the ruleset requires the `Quality` checks by name |
+| `.github/workflows/` | the comments at the top of each workflow; the ruleset requires the `Quality` checks by name; `tests/test_workflows.py` holds every `uses:` to a SHA and the release's publish jobs to their events and environments |
+| `.github/workflows/release.yml`, `scripts/check-package.py`, `[tool.hatch.build]` | `docs/releasing.md`; the trusted publishers on PyPI and TestPyPI name `release.yml` and the environments `pypi` and `testpypi`, so renaming either breaks the release |
 
 ### Do not regress
 
@@ -209,10 +212,13 @@ for word.
   `.github/workflows/ci.yml`. The repository allows squash merges only, and the `proteger-main`
   ruleset requires a pull request, linear history and the `Quality (Python 3.12)` and
   `Quality (Python 3.15)` checks; `pip-audit`, CodeQL and dependency review are not required, so a
-  new CVE cannot block the PR that fixes it. The CI also runs a `package` job (build, `twine check`,
-  no runtime dependency) and an `Action` job, which runs `uses: ./` five times on Linux, Windows and
+  new CVE cannot block the PR that fixes it. The CI also runs a `package` job (build, `scripts/check-package.py`,
+  `twine check`, a clean install) and an `Action` job, which runs `uses: ./` five times on Linux, Windows and
   macOS against `tests/data/action/` and compares each outcome and `exit-code`; neither is required
   by the ruleset.
+- **Release:** `release.yml` publishes to PyPI from a published GitHub Release (tag `vX.Y.Z`,
+  checked against `pyproject.toml`) and to TestPyPI when started by hand, with Trusted Publishing
+  and no stored token; the steps are in [docs/releasing.md](docs/releasing.md).
 - **Claude Code hooks** (`.claude/`, run with `python`): `project_format` (PostToolUse: ruff
   `--fix` + black on the edited `.py`), `validate` (Stop: ruff + mypy when a `.py` changed; pytest
   is left to the pre-commit hook), `guard_generated` (PreToolUse: blocks editing `uv.lock`),
