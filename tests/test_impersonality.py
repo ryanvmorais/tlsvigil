@@ -217,6 +217,7 @@ def test_each_part_of_a_pattern_finds_its_case(pattern: re.Pattern[str], text: s
         pytest.param(_PERSONAL_TOOLS, "read /stack.md", id="a-file-not-a-command"),
         pytest.param(_PERSONAL_TOOLS, "read specs/README.md and /specs/", id="a-longer-word"),
         pytest.param(_PERSONAL_TOOLS, "run /auditoria first", id="a-family-without-a-member"),
+        pytest.param(_PERSONAL_TOOLS, "open file:///stack", id="a-slash-before-the-slash"),
         pytest.param(_MACHINE_ONLY, "edit .claude/hooks/validate.py", id="the-repository-folder"),
         pytest.param(_MACHINE_ONLY, "see ~/.claudex", id="a-longer-folder"),
         pytest.param(_MACHINE_ONLY, r"see C:\Program Files\Git", id="not-a-user-folder"),
