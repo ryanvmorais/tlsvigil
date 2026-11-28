@@ -20,7 +20,6 @@ from tlsvigil.rdap import (
     ErrorKind,
     Outcome,
     UnknownReason,
-    _message,
     _read_domain_answer,
 )
 
@@ -300,20 +299,6 @@ def test_a_body_that_is_not_json_names_the_parser_error() -> None:
     result = read(b"<html><body>Service unavailable</body></html>")
 
     assert result.message == "the answer is not JSON: Expecting value: line 1 column 1 (char 0)"
-
-
-@pytest.mark.parametrize(
-    ("exc", "expected"),
-    [
-        (ValueError("bad"), "bad"),
-        (ValueError(), "ValueError"),
-        (RecursionError(), "RecursionError"),
-    ],
-    ids=["text", "no-text", "no-text-recursion"],
-)
-def test_a_failure_without_text_is_named_by_its_type(exc: BaseException, expected: str) -> None:
-    """The message of an error result is never empty."""
-    assert _message(exc) == expected
 
 
 @pytest.mark.parametrize(

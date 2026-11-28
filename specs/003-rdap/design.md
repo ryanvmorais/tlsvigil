@@ -499,6 +499,12 @@ domain object, and the `.br` and `.com` answers carry it.
    add two routes to `LocalHTTPServer`, `drip_head` (a header sent one byte at a time) and
    `interim` (one `100 Continue` after another), and inject a refused connection at
    `socket.socket.connect`.
+10. **RF-05, RNF-04: the text of a failure has a cap.** A `RequestError` carried the text of the
+    exception as `http.client` wrote it, which quotes the status line it could not parse (up to
+    64 KiB of the server's bytes) or the whole URL; that text reached the result, the output and
+    the notifications. `https.exception_message` now cuts every such text at `https.MESSAGE_CAP`
+    (300 characters, the last three `...`), and the RDAP client uses it in place of its own copy.
+    The test injects a `BadStatusLine` of 70,000 characters at `https._exchange`.
 
 ## Implementation notes
 

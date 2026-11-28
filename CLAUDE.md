@@ -140,9 +140,9 @@ for word.
 | You are changing | Read first |
 |---|---|
 | `pyproject.toml` (`dependencies`, the README rewrite for PyPI) | spec `001` (ADR-1 and the packaging decisions) |
-| `src/tlsvigil/certificate.py` | spec `002` (ADR-2 on the explicit context, ADR-3 on the reasons) |
+| `src/tlsvigil/certificate.py` | spec `002` (ADR-2 on the explicit context, ADR-3 on the reasons; deviation 9 on the `idna` rule of a host, deviation 10 on the expiry counted from the epoch, deviation 11 on the cap of a failure's text) |
 | `src/tlsvigil/rdap.py` | spec `003` (ADR-2 on `http.client`, ADR-3 on the deadline, ADR-4 on the size caps, ADR-5 on redirects) |
-| `src/tlsvigil/https.py` | spec `005` (ADR-1) and spec `003` (ADR-3, ADR-4, deviation 9); every read of the socket, the headers included, goes through `_DeadlineReader`, and every connection through `open_connection` (spec `002`, deviation 8) |
+| `src/tlsvigil/https.py` | spec `005` (ADR-1) and spec `003` (ADR-3, ADR-4, deviation 9); every read of the socket, the headers included, goes through `_DeadlineReader`, and every connection through `open_connection` (spec `002`, deviation 8); the text of every failure a result keeps goes through `exception_message` or `cap_message` (spec `003`, deviation 10) |
 | `tests/conftest.py`, `tests/network_guard.py`, `tests/tls_server.py` | spec `002` (ADR-4, ADR-5, deviation 7 on `::1` and deviation 8 on `slow_addresses`) |
 | `tests/http_server.py`, `tests/data/rdap/` | spec `003` (ADR-7 and deviation 3 on the routes); spec `005` (RF-14) for `POST`, `PATCH` and `Route.handled` |
 | `src/tlsvigil/alerts.py` (a status, an event, a reminder day) | spec `005` (RF-04 to RF-06, ADR-8; the two tables of "Findings and events") |

@@ -488,7 +488,7 @@ def _parse_bootstrap(body: bytes) -> Bootstrap:
     try:
         document = json.loads(body)
     except (ValueError, RecursionError) as exc:
-        raise ValueError(f"{_INVALID_BOOTSTRAP}: {_message(exc)}") from None
+        raise ValueError(f"{_INVALID_BOOTSTRAP}: {https.exception_message(exc)}") from None
     if not isinstance(document, dict) or not isinstance(document.get("services"), list):
         raise ValueError(_INVALID_BOOTSTRAP)
 
@@ -512,19 +512,6 @@ def _parse_bootstrap(body: bytes) -> Bootstrap:
 # ---------------------------------------------------------------------------
 
 _ONE_DAY = timedelta(days=1)
-
-
-def _message(exc: BaseException) -> str:
-    """
-    Give the text of ``exc`` as the library wrote it, or its type when the text is empty.
-
-    Args:
-        exc (BaseException): The exception that was caught.
-
-    Returns:
-        str: A non-empty message.
-    """
-    return str(exc) or type(exc).__name__
 
 
 def _parse_event_date(value: object) -> datetime | None:
@@ -581,7 +568,7 @@ def _read_domain_answer(
     try:
         document = json.loads(body)
     except (ValueError, RecursionError) as exc:  # RecursionError: a deeply nested body (RNF-04)
-        return invalid(f"the answer is not JSON: {_message(exc)}")
+        return invalid(f"the answer is not JSON: {https.exception_message(exc)}")
     if not isinstance(document, dict) or document.get("objectClassName") != "domain":
         return invalid("the answer is not an RDAP domain object")
 

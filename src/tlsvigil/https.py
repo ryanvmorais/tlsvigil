@@ -26,11 +26,14 @@ from typing import Any, Final, Literal
 from urllib.parse import urlsplit
 
 __all__ = [
+    "MESSAGE_CAP",
     "Deadline",
     "RequestError",
     "RequestErrorKind",
     "Response",
+    "cap_message",
     "deadline_after",
+    "exception_message",
     "open_connection",
     "request",
 ]
@@ -48,6 +51,11 @@ _FIXED_HEADERS: Final = {
 _READ_SIZE: Final = 64 * 1024
 # Named so that a URL with the port written out and one without reach the same port.
 _HTTPS_PORT: Final = 443
+# The longest text of a library's failure a result keeps, in characters: an OpenSSL reason or an
+# operating system's sentence fits, while http.client quotes a status line of up to 64 KiB.
+MESSAGE_CAP: Final = 300
+# Ends a text cut at the cap, inside it.
+_CUT_MARK: Final = "..."
 
 
 # ---------------------------------------------------------------------------
@@ -144,17 +152,36 @@ def deadline_after(timeout: float) -> Deadline:
 # ---------------------------------------------------------------------------
 
 
-def _message(exc: BaseException) -> str:
+def cap_message(text: str) -> str:
+    """
+    Cut the text of a failure at :data:`MESSAGE_CAP` characters, marking the cut.
+
+    Args:
+        text (str): The text a library or a server wrote.
+
+    Returns:
+        str: ``text`` itself when it fits, or its start and ``...``, :data:`MESSAGE_CAP`
+            characters in all.
+    """
+    if len(text) <= MESSAGE_CAP:
+        return text
+    return text[: MESSAGE_CAP - len(_CUT_MARK)] + _CUT_MARK
+
+
+def exception_message(exc: BaseException) -> str:
     """
     Give the text of ``exc`` as the library wrote it, or its type when the text is empty.
+
+    The certificate check and the RDAP client use it too, so every failure a result carries is cut
+    at the same cap.
 
     Args:
         exc (BaseException): The exception that was caught.
 
     Returns:
-        str: A non-empty message.
+        str: A non-empty message, cut by :func:`cap_message`.
     """
-    return str(exc) or type(exc).__name__
+    return cap_message(str(exc) or type(exc).__name__)
 
 
 def _too_large(cap: int) -> RequestError:
@@ -497,14 +524,14 @@ def request(
     except RequestError:
         raise
     except socket.gaierror as exc:
-        raise RequestError("dns", _message(exc)) from None
+        raise RequestError("dns", exception_message(exc)) from None
     except ConnectionRefusedError as exc:
-        raise RequestError("refused", _message(exc)) from None
+        raise RequestError("refused", exception_message(exc)) from None
     except TimeoutError as exc:
-        raise RequestError("timeout", _message(exc)) from None
+        raise RequestError("timeout", exception_message(exc)) from None
     except ssl.SSLError as exc:  # before OSError, of which it is a subclass
-        raise RequestError("tls", _message(exc)) from None
+        raise RequestError("tls", exception_message(exc)) from None
     except (http.client.HTTPException, OSError, ValueError) as exc:
         # ValueError: a port out of range, or a host or a path http.client cannot encode
         # (spec 003, deviation 7).
-        raise RequestError("other", _message(exc)) from None
+        raise RequestError("other", exception_message(exc)) from None

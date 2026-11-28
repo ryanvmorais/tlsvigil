@@ -72,6 +72,10 @@ MESSAGES: Final[Mapping[str, Mapping[Lang, str]]] = {
         Lang.EN: "the host must not contain a port or a ':' unless it is an IPv6 address",
         Lang.PT_BR: "o host não pode ter porta nem ':', a não ser que seja um endereço IPv6",
     },
+    "host.not_a_name": {
+        Lang.EN: "the host must be a name with labels of 1 to 63 characters, or an IP address",
+        Lang.PT_BR: "o host deve ser um nome com rótulos de 1 a 63 caracteres, ou um endereço IP",
+    },
     "host.port": {
         Lang.EN: "the port must be an integer from 1 to 65535",
         Lang.PT_BR: "a porta deve ser um número inteiro de 1 a 65535",

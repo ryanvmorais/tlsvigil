@@ -164,6 +164,24 @@ def test_the_days_left_are_rounded_down(
     assert result.days_left == days_left
 
 
+def test_an_expiry_in_the_year_9999_is_read(
+    ca: trustme.CA, serve: Serve, client_context: ssl.SSLContext
+) -> None:
+    # The last second X.509 can write; datetime.fromtimestamp stops at the year 3000 on Windows,
+    # and the OSError it raised there escaped the check and ended the whole run.
+    now = _now()
+    last_second = datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)
+    server = serve(
+        ca.issue_cert("localhost", not_before=now - timedelta(days=1), not_after=last_second)
+    )
+
+    result = check_certificate("localhost", server.port, now=now, context=client_context)
+
+    assert result.outcome is Outcome.VERIFIED, result.message
+    assert result.not_after == last_second
+    assert result.days_left == (last_second - now) // timedelta(days=1)
+
+
 def test_a_time_later_than_the_expiry_gives_zero_days_not_a_negative_number(
     ca: trustme.CA, serve: Serve, client_context: ssl.SSLContext
 ) -> None:
@@ -603,6 +621,22 @@ def test_a_connection_that_fails_before_the_handshake_is_an_error(
     assert result.message == (str(failure) or "OSError")
 
 
+def test_the_text_of_a_failure_is_cut_at_the_cap(
+    monkeypatch: pytest.MonkeyPatch, client_context: ssl.SSLContext
+) -> None:
+    # A library's text has no size of its own; the result keeps the start of it, marked as cut.
+    def fail(self: socket.socket, address: object) -> None:
+        """Fail with a text far over the cap."""
+        raise OSError("x" * 10_000)
+
+    monkeypatch.setattr(socket.socket, "connect", fail)
+
+    result = check_certificate("127.0.0.1", 443, now=_now(), context=client_context)
+
+    _assert_error(result, ErrorKind.OTHER)
+    assert result.message == "x" * (https.MESSAGE_CAP - 3) + "..."
+
+
 @pytest.mark.parametrize("peer", [{}, None], ids=["no notAfter", "no certificate"])
 def test_a_peer_certificate_without_an_expiry_is_an_error(
     monkeypatch: pytest.MonkeyPatch,
@@ -679,6 +713,16 @@ BAD_ARGUMENTS: list[Any] = [
     pytest.param(
         {"host": "127.0.0.1:443"}, "host", HostProblem.PORT_IN_HOST, id="port after an IPv4 address"
     ),
+    # The "idna" codec the resolver and the SNI name use refuses these with UnicodeError.
+    pytest.param({"host": "local..host"}, "host", HostProblem.NOT_A_NAME, id="empty label"),
+    pytest.param({"host": "."}, "host", HostProblem.NOT_A_NAME, id="a dot alone"),
+    pytest.param(
+        {"host": "a" * 64 + ".localhost"}, "host", HostProblem.NOT_A_NAME, id="64-character label"
+    ),
+    pytest.param({"host": "local" + chr(0) + "host"}, "host", HostProblem.NOT_A_NAME, id="NUL"),
+    pytest.param(
+        {"host": "local" + chr(0x200B) + "host"}, "host", HostProblem.NOT_A_NAME, id="zero width"
+    ),
     # Ports
     pytest.param({"port": 0}, "port", HostProblem.PORT, id="port 0"),
     pytest.param({"port": 65536}, "port", HostProblem.PORT, id="port 65536"),
@@ -735,6 +779,19 @@ def test_valid_arguments_reach_the_server(
 @pytest.mark.parametrize("host", ["::1", "2001:db8::1", "fe80::1"])
 def test_an_ipv6_address_is_a_valid_host(host: str) -> None:
     # Positive control for the ':' rule: an IPv6 address is the one host that may contain ':'.
+    validate_host(host, 443)  # raises InvalidHost on a refusal
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        pytest.param("localhost.", id="trailing dot"),
+        pytest.param("a" * 63 + ".localhost", id="63-character label"),
+        pytest.param("b" + chr(0xFC) + "cher.example", id="internationalized name"),
+    ],
+)
+def test_a_name_the_idna_codec_encodes_is_a_valid_host(host: str) -> None:
+    # Positive control for the "idna" rows of the table: each is one step inside the rule.
     validate_host(host, 443)  # raises InvalidHost on a refusal
 
 

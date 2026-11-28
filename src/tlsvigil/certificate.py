@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
-from tlsvigil.https import deadline_after, open_connection
+from tlsvigil.https import cap_message, deadline_after, exception_message, open_connection
 
 __all__ = [
     "CertificateResult",
@@ -134,7 +134,8 @@ class CertificateResult:
         issuer_common_name (str | None): The issuer's first common name, as read.
         reason (InvalidReason | None): Why the verification failed; ``INVALID`` only.
         error_kind (ErrorKind | None): Why the host could not be checked; ``ERROR`` only.
-        message (str | None): The library's text, as read; ``INVALID`` and ``ERROR``.
+        message (str | None): The library's text, as read and cut at ``https.MESSAGE_CAP``;
+            ``INVALID`` and ``ERROR``.
     """
 
     host: str
@@ -170,6 +171,9 @@ class HostProblem(StrEnum):
         URL_OR_PATH (str): The host contains ``/``, ``[``, ``]`` or ``@``: a URL, a path, a
             bracketed address or user information.
         PORT_IN_HOST (str): The host contains ``:`` and is not an IPv6 address.
+        NOT_A_NAME (str): The host holds a character that cannot be printed, or a label the
+            resolver and the SNI name cannot encode: an empty label (``a..b``, ``.``) or one
+            longer than 63 characters.
         PORT (str): The port is not an integer from ``1`` to ``65535``.
     """
 
@@ -177,6 +181,7 @@ class HostProblem(StrEnum):
     WHITESPACE = "whitespace"
     URL_OR_PATH = "url_or_path"
     PORT_IN_HOST = "port_in_host"
+    NOT_A_NAME = "not_a_name"
     PORT = "port"
 
 
@@ -201,6 +206,23 @@ class InvalidHost(ValueError):
         """
         super().__init__(message)
         self.code = code
+
+
+def _encodes_as_idna(host: str) -> bool:
+    """
+    Tell whether the "idna" codec encodes ``host``, as the resolver and the SNI name do.
+
+    Args:
+        host (str): The host, already free of whitespace, URL characters and a port.
+
+    Returns:
+        bool: ``False`` for an empty label (``a..b``, ``.``) or one of 64 characters or more.
+    """
+    try:
+        host.encode("idna")
+    except UnicodeError:
+        return False
+    return True
 
 
 def validate_host(host: str, port: int) -> None:
@@ -236,6 +258,13 @@ def validate_host(host: str, port: int) -> None:
                 HostProblem.PORT_IN_HOST,
                 f"host must not contain a port or a ':' unless it is an IPv6 address: {host!r}",
             ) from None
+    # A character that cannot be printed (NUL, a zero-width or a direction mark) would hide what
+    # is checked; a host the "idna" codec refuses would raise UnicodeError inside the check.
+    if not host.isprintable() or not _encodes_as_idna(host):
+        raise InvalidHost(
+            HostProblem.NOT_A_NAME,
+            f"host must be a name with labels of 1 to 63 characters, or an IP address: {host!r}",
+        )
 
     # `type(...) is` and not isinstance: bool is a subclass of int, and True is not a port.
     if type(port) is not int or not 1 <= port <= 65535:
@@ -314,19 +343,8 @@ _REASON_BY_VERIFY_CODE: dict[int, InvalidReason] = {
 }
 
 _ONE_DAY = timedelta(days=1)
-
-
-def _message(exc: BaseException) -> str:
-    """
-    Give the text of ``exc`` as the library wrote it, or its type when the text is empty.
-
-    Args:
-        exc (BaseException): The exception the check caught.
-
-    Returns:
-        str: A non-empty message.
-    """
-    return str(exc) or type(exc).__name__
+# datetime.fromtimestamp stops at the year 3000 on Windows, and a certificate may name 9999.
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def _first_issuer_value(issuer: object, key: str) -> str | None:
@@ -394,7 +412,7 @@ def check_certificate(
     def error(kind: ErrorKind, exc: BaseException) -> CertificateResult:
         """Build the result of a host that could not be checked."""
         return CertificateResult(
-            host, port, checked_at, Outcome.ERROR, error_kind=kind, message=_message(exc)
+            host, port, checked_at, Outcome.ERROR, error_kind=kind, message=exception_message(exc)
         )
 
     try:
@@ -422,7 +440,11 @@ def check_certificate(
                 checked_at,
                 Outcome.INVALID,
                 reason=_REASON_BY_VERIFY_CODE.get(exc.verify_code, InvalidReason.OTHER),
-                message=exc.verify_message or _message(exc),
+                message=(
+                    cap_message(exc.verify_message)
+                    if exc.verify_message
+                    else exception_message(exc)
+                ),
             )
         except TimeoutError as exc:
             return error(ErrorKind.TIMEOUT, exc)
@@ -434,7 +456,7 @@ def check_certificate(
         # A verified handshake carries the expiry; a peer certificate without one is reported,
         # never guessed.
         return error(ErrorKind.OTHER, ValueError("the certificate carries no expiry date"))
-    not_after = datetime.fromtimestamp(ssl.cert_time_to_seconds(not_after_text), UTC)
+    not_after = _EPOCH + timedelta(seconds=ssl.cert_time_to_seconds(not_after_text))
     issuer = cert.get("issuer")
     return CertificateResult(
         host,
