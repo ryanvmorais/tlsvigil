@@ -13,10 +13,11 @@ from __future__ import annotations
 import base64
 import email
 import email.policy
+import io
 import socket
 import ssl
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Buffer, Callable, Iterator
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
@@ -522,6 +523,84 @@ class _ScriptedDeadline:
         return self.given[-1]
 
 
+class _Chunks(io.RawIOBase):
+    """
+    A raw stream that gives one chunk per read, as a socket gives what has arrived so far.
+
+    Attributes:
+        seen (list[int]): How many times the deadline had been asked at each read.
+    """
+
+    def __init__(self, chunks: list[bytes], deadline: _ScriptedDeadline) -> None:
+        """
+        Keep the chunks to give.
+
+        Args:
+            chunks (list[bytes]): What each read gives, in order; then the end of the stream.
+            deadline (_ScriptedDeadline): The deadline of the session, to see it asked first.
+        """
+        self._chunks = chunks
+        self._deadline = deadline
+        self.seen: list[int] = []
+
+    def readable(self) -> bool:
+        """
+        Tell that the stream can be read.
+
+        Returns:
+            bool: Always ``True``.
+        """
+        return True
+
+    def readinto(self, buffer: Buffer) -> int:
+        """
+        Give the next chunk, or nothing once they ran out.
+
+        Args:
+            buffer (Buffer): Where to write it; larger than any chunk of the tests.
+
+        Returns:
+            int: The length of the chunk.
+        """
+        self.seen.append(len(self._deadline.given))
+        chunk = self._chunks.pop(0) if self._chunks else b""
+        memoryview(buffer).cast("B")[: len(chunk)] = chunk
+        return len(chunk)
+
+
+@pytest.mark.parametrize(
+    ("chunks", "lines"),
+    [
+        ([b"220 o", b"k\r\n"], [b"220 ok\r\n"]),
+        ([b"220 ok\r", b"\n250 next\r\n"], [b"220 ok\r\n", b"250 next\r\n"]),
+        ([b"220 " + b"x" * 8188, b"\r\n"], [b"220 " + b"x" * 8188 + b"\r", b"\n"]),
+        ([b"220 par"], [b"220 par"]),
+    ],
+    ids=["split", "line-break-first", "cap-between-reads", "ended"],
+)
+def test_a_line_is_read_across_reads_of_the_socket_up_to_the_cap(
+    chunks: list[bytes], lines: list[bytes]
+) -> None:
+    # One read of the socket per round, with the time left set before each: a line split over
+    # reads is joined, a line break at the start of a read ends the line before it, and the
+    # line stops at 8,193 bytes even when 8,192 came in one read (getreply refuses it then).
+    deadline = _ScriptedDeadline([5.0] * 20)
+    raw = _Chunks(chunks, deadline)
+    session = mail._Bounded.__new__(mail._Bounded)
+    session.deadline = deadline  # type: ignore[assignment]  # it reads only `remaining`
+    session.sock = None
+    session.file = io.BufferedReader(raw, buffer_size=16_384)
+
+    read = []
+    while line := session._readline():
+        read.append(line)
+
+    assert read == lines
+    # Every read of the stream came after one more look at the deadline than the read before.
+    assert raw.seen and raw.seen[0] >= 1
+    assert all(later > earlier for earlier, later in zip(raw.seen, raw.seen[1:], strict=False))
+
+
 @pytest.mark.parametrize("security", ["starttls", "tls"])
 def test_the_time_left_is_set_before_the_connection_and_each_line(
     smtp: Start,
@@ -595,6 +674,27 @@ def test_a_reply_that_drips_lines_is_bounded_by_the_deadline_of_the_whole_sessio
     assert delivery.message.startswith(
         "the SMTP server could not be reached: the server did not answer within the timeout"
     )
+
+
+def test_a_line_that_drips_bytes_is_bounded_by_the_deadline_of_the_whole_session(
+    smtp: Start, client_context: ssl.SSLContext
+) -> None:
+    # Each byte comes well inside the timeout, so only the time left before each read of the
+    # socket, not before each line, ends the session: the greeting alone takes 5 s.
+    server = smtp(behaviour="drip", interval=0.05, greeting=b"220 " + b"x" * 96 + b"\r\n")
+    started = time.monotonic()
+
+    delivery, state = _channel(server, client_context, timeout=0.4).deliver(
+        NEW, BEFORE, NOW, Lang.EN
+    )
+
+    assert time.monotonic() - started < 2
+    assert delivery.message is not None
+    assert delivery.message.startswith(
+        "the SMTP server could not be reached: the server did not answer within the timeout"
+    )
+    assert state == BEFORE
+    _no_secret(server)
 
 
 def test_a_closed_port_is_refused(client_context: ssl.SSLContext) -> None:
