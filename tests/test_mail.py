@@ -484,9 +484,13 @@ def test_a_goodbye_left_unanswered_changes_nothing(
     assert len(server.messages) == 1
 
 
-class _ScriptedDeadline(https.Deadline):
+class _ScriptedDeadline:
     """
     A deadline whose time left is a script: the values given, then the deadline passed.
+
+    It stands for :class:`~tlsvigil.https.Deadline`, of which the session calls only
+    ``remaining``; it does not subclass it, since a frozen dataclass with slots cannot be
+    subclassed with a constructor of its own on every Python the project supports.
 
     Attributes:
         given (list[float]): The values :meth:`remaining` returned, in order.
@@ -499,7 +503,6 @@ class _ScriptedDeadline(https.Deadline):
         Args:
             values (list[float]): The time left at each call, in order.
         """
-        super().__init__(0.0, 5.0)
         self._values = values
         self.given: list[float] = []
 
