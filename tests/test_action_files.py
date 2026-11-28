@@ -9,9 +9,11 @@ its two READMEs are compared by shape. The READMEs of this repository are held t
 workflow they show is the template's, and their tables name the inputs and the output of
 ``action.yml``. The bootstrap of the Check step is taken from the file itself and run in a
 subprocess, from a directory that holds a planted ``json.py``, so the test runs the very line a
-runner runs. Isolation: only the repository's files are read; the subprocess stops at the inputs,
-before any check, so nothing reaches the network. When the tests run from a tree without
-``action.yml`` (an sdist, which has no ``template/`` either), they are skipped.
+runner runs; the whole script of that step runs in ``bash`` too, against stand-ins for
+``python3`` and ``python``, and the version check alone against a faked ``sys.version_info``.
+Isolation: only the repository's files are read; every subprocess stops at the inputs, before any
+check, so nothing reaches the network. The tests run from a clone only (neither the sdist nor the
+wheel holds them), so a file that is missing or renamed fails them by its name.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,11 +46,6 @@ _TEMPLATE = _ROOT / "template"
 _WORKFLOW = _TEMPLATE / ".github" / "workflows" / "tlsvigil.yml"
 # The two READMEs of this repository, each with a "GitHub Actions" section (RF-11).
 _READMES = {"en": _ROOT / "README.md", "pt-BR": _ROOT / "README.pt-BR.md"}
-
-# Every test below reads action.yml, so the mark is shared.
-pytestmark = pytest.mark.skipif(
-    not _ACTION.is_file(), reason="action.yml is not in this source tree"
-)
 
 # A `uses:` line pinned to a full commit SHA and followed by its version comment (RNF-01): a tag
 # or a branch can be moved to other code; a SHA cannot.
@@ -271,11 +269,10 @@ def test_the_restore_runs_with_notify_and_by_the_prefix() -> None:
 
 
 def test_the_save_runs_always_and_only_for_a_written_state() -> None:
-    save = _step(_SAVE)
-    condition = str(save["if"])
-    assert condition.startswith("always() && ")
-    assert "inputs.notify == 'true'" in condition
-    assert "steps.run.outputs.state == 'written'" in condition
+    # The whole expression: each term found apart would let an `&&` become an `||`.
+    assert _step(_SAVE)["if"] == (
+        "always() && inputs.notify == 'true' && steps.run.outputs.state == 'written'"
+    )
 
 
 def test_the_save_keeps_the_path_and_the_key_of_the_restore() -> None:
@@ -308,6 +305,131 @@ def test_the_planted_json_py_runs_without_isolation(tmp_path: Path) -> None:
     result = _run(argv, tmp_path, tmp_path / "output.txt")
     assert "planted json.py ran" in result.stderr
     assert result.returncode == 1
+
+
+def test_the_bootstrap_runs_the_module_isolated_and_in_utf8_mode() -> None:
+    # -I is proven above by what it does; -X utf8 matters on a Windows log only, so its words
+    # are held here.
+    assert _bootstrap(_SOURCE)[1:5] == ["-I", "-X", "utf8", "-c"]
+
+
+# The version check of the Check step: the code after `-c` in the loop over the candidates.
+_PROBE = re.compile(r"-c '([^']*version_info[^']*)'")
+
+
+@pytest.mark.parametrize(
+    ("version", "too_old"),
+    [
+        pytest.param((3, 11, 9, "final", 0), True, id="3.11.9"),
+        pytest.param((3, 12, 0, "alpha", 1), False, id="3.12.0a1"),
+        pytest.param((3, 12, 0, "final", 0), False, id="3.12.0"),
+        pytest.param((4, 0, 0, "final", 0), False, id="4.0.0"),
+    ],
+)
+def test_the_version_check_refuses_a_python_older_than_3_12(
+    monkeypatch: pytest.MonkeyPatch, version: tuple[int | str, ...], too_old: bool
+) -> None:
+    (probe,) = _PROBE.findall(_check_step()["run"])
+    monkeypatch.setattr(sys, "version_info", version)
+
+    with pytest.raises(SystemExit) as caught:
+        exec(probe, {})
+
+    # sys.exit(True) is exit 1, a refusal; sys.exit(False) is exit 0.
+    assert caught.value.code is too_old
+
+
+def _bash() -> str:
+    """
+    Find the bash that runs the Check step's script.
+
+    Returns:
+        str: Its path; the test is skipped when there is none, or only the launcher of WSL,
+            which runs the bash of another system.
+    """
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is not installed")
+    if Path(bash).parent.name.lower() == "system32":
+        pytest.skip("the bash on the path is the launcher of WSL")
+    return bash
+
+
+def _run_script(tmp_path: Path, stand_ins: dict[str, str]) -> tuple[int, list[str], str]:
+    """
+    Run the whole script of the Check step with only some stand-ins on the path.
+
+    Args:
+        tmp_path (Path): The workspace.
+        stand_ins (dict[str, str]): Each command name and the shell lines it runs.
+
+    Returns:
+        tuple[int, list[str], str]: The exit code, the lines of the log, and ``GITHUB_OUTPUT``.
+    """
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    for name, body in stand_ins.items():
+        path = folder / name
+        # The shebang makes the file a command for bash on every system, Git Bash included.
+        path.write_bytes(f"#!/bin/sh\n{body}\n".encode())
+        path.chmod(0o755)
+    script = tmp_path / "check.sh"
+    script.write_bytes(_check_step()["run"].encode())
+    output = tmp_path / "output.txt"
+    environ = {name: value for name, value in os.environ.items() if not name.startswith("GITHUB_")}
+    environ = {name: value for name, value in environ.items() if not name.startswith(INPUT_PREFIX)}
+    environ |= {
+        "PATH": str(folder),
+        "TLSVIGIL_SOURCE": str(_SOURCE),
+        "GITHUB_OUTPUT": str(output),
+        input_variable("notify"): "maybe",
+        input_variable("fail-on-attention"): "false",
+    }
+    result = subprocess.run(
+        [_bash(), str(script)],
+        cwd=tmp_path,
+        env=environ,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    written = output.read_bytes().decode("utf-8") if output.exists() else ""
+    return result.returncode, result.stdout.splitlines(), written
+
+
+# A stand-in that runs this test's Python, which is 3.12 or later.
+_REAL = f'exec "{Path(sys.executable).as_posix()}" "$@"'
+
+# What the module writes for the invalid notify of _run_script: proof that it ran.
+_MODULE_RAN = ["::error title=TLSVigil::the input notify must be true or false"]
+
+
+def test_without_a_python_the_step_fails_with_exit_code_two(tmp_path: Path) -> None:
+    code, log, output = _run_script(tmp_path, {})
+
+    assert code == 2
+    assert log == [
+        "::error title=TLSVigil::Python 3.12 or later was not found on the runner. "
+        "Add a step with actions/setup-python before this one."
+    ]
+    assert output == "exit-code=2\n"
+
+
+def test_a_python3_that_fails_the_version_check_gives_way_to_python(tmp_path: Path) -> None:
+    code, log, output = _run_script(tmp_path, {"python3": "exit 1", "python": _REAL})
+
+    assert (code, log, output) == (2, _MODULE_RAN, "exit-code=2\n")
+
+
+def test_python3_is_tried_before_python(tmp_path: Path) -> None:
+    # The python stand-in passes the version check too, so only the order decides.
+    code, log, output = _run_script(
+        tmp_path, {"python3": _REAL, "python": "echo wrong python; exit 0"}
+    )
+
+    assert (code, log, output) == (2, _MODULE_RAN, "exit-code=2\n")
 
 
 # ---------------------------------------------------------------------------

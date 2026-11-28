@@ -9,6 +9,7 @@ nothing here reaches the network.
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import ssl
@@ -229,12 +230,24 @@ def test_the_secrets_to_mask_are_the_non_empty_secret_inputs_only() -> None:
 
 
 def test_each_channel_input_becomes_the_variable_spec_005_reads() -> None:
-    env = environ(**{name.replace("-", "_"): f"value of {name}" for name in CHANNEL_INPUTS})
+    # The pairs of spec 005, RF-03, written here: a pair read from the module would change
+    # together with the module and prove nothing.
+    expected = {
+        "github-token": "GITHUB_TOKEN",
+        "telegram-token": "TLSVIGIL_TELEGRAM_TOKEN",
+        "telegram-chat-id": "TLSVIGIL_TELEGRAM_CHAT_ID",
+        "smtp-username": "TLSVIGIL_SMTP_USERNAME",
+        "smtp-password": "TLSVIGIL_SMTP_PASSWORD",
+        "smtp-from": "TLSVIGIL_SMTP_FROM",
+        "smtp-to": "TLSVIGIL_SMTP_TO",
+    }
+    env = environ(**{name.replace("-", "_"): f"value of {name}" for name in expected})
 
     result = channel_environment(env)
 
-    assert {variable: result[variable] for variable in CHANNEL_INPUTS.values()} == {
-        variable: f"value of {name}" for name, variable in CHANNEL_INPUTS.items()
+    assert dict(CHANNEL_INPUTS) == expected
+    assert {variable: result[variable] for variable in expected.values()} == {
+        variable: f"value of {name}" for name, variable in expected.items()
     }
 
 
@@ -646,6 +659,146 @@ def test_the_cap_counts_bytes_and_drops_a_character_split_at_the_edge(
     assert result.summary == f"### TLSVigil\n\n```\nãã\n{note}\n```\n"
 
 
+# The note that ends a cut summary, in English.
+CUT_NOTE = "[The summary was cut here; the whole output is in the log of the step.]"
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        pytest.param("", "x" * 1023 + "\n", id="at-the-cap-whole"),
+        pytest.param("y", "x" * 1023 + "\n" + CUT_NOTE + "\n", id="one-byte-over-cut"),
+    ],
+)
+def test_the_cap_of_the_summary_is_half_a_mebibyte(
+    step: RunStep, extra: str, expected: str
+) -> None:
+    # 512 lines of 1024 bytes are 512 KiB exactly, the cap of RF-06, written here and not read
+    # from the module. Only the last line is compared in full, the rest by its count.
+    check = FakeCheck(writes=[("out", ("x" * 1023 + "\n") * 512 + extra)])
+    result = step(environ(notify="false"), check)
+
+    assert result.summary is not None
+    block = result.summary.removeprefix("### TLSVigil\n\n```\n").removesuffix("```\n")
+    assert block.count("\n") == 512 + (1 if extra else 0)
+    assert block.endswith(expected)
+
+
+def test_an_output_without_a_final_line_end_keeps_its_last_line(step: RunStep) -> None:
+    result = step(environ(notify="false"), FakeCheck(writes=[("out", "one\ntwo")]))
+
+    assert result.summary == "### TLSVigil\n\n```\none\ntwo\n```\n"
+
+
+def test_a_run_that_writes_nothing_has_an_empty_block(step: RunStep) -> None:
+    result = step(environ(notify="false"), FakeCheck())
+
+    # No empty line inside: the block holds exactly what was written.
+    assert result.summary == "### TLSVigil\n\n```\n```\n"
+
+
+def test_a_cut_inside_the_first_line_keeps_only_the_note(
+    step: RunStep, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(action, "MAX_SUMMARY_BYTES", 4)
+    result = step(environ(notify="false"), FakeCheck(writes=[("out", "a first line\n")]))
+
+    assert result.summary == f"### TLSVigil\n\n```\n{CUT_NOTE}\n```\n"
+
+
+def test_nothing_written_after_the_cut_reaches_the_summary(
+    step: RunStep, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first write passes the cap of 20; the second, short enough to fit in 20 bytes on its
+    # own, comes after the cut and must be left out.
+    monkeypatch.setattr(action, "MAX_SUMMARY_BYTES", 20)
+    check = FakeCheck(writes=[("out", "line one\nline two\nline three\n"), ("out", "late\n")])
+    result = step(environ(notify="false"), check)
+
+    assert result.summary == f"### TLSVigil\n\n```\nline one\nline two\n{CUT_NOTE}\n```\n"
+    assert result.out.count("late") == 1  # the log keeps it
+
+
+def test_a_lone_surrogate_is_replaced_in_the_summary_and_the_run_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With -X utf8 the step's streams take a lone surrogate (errors="surrogateescape"), as a
+    # byte that is not UTF-8 in a file name decodes to; the copy and the summary must not fail.
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="surrogateescape")
+    err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="surrogateescape")
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    summary_file = tmp_path / "summary.md"
+    env = environ(notify="false") | {"GITHUB_STEP_SUMMARY": str(summary_file)}
+
+    code = main(env, check=FakeCheck(writes=[("out", "a \udcff b\n")]))
+
+    assert code == EXIT_OK
+    assert summary_file.read_bytes().decode("utf-8") == "### TLSVigil\n\n```\na ? b\n```\n"
+
+
+class Recorder(io.TextIOBase):
+    """A standard stream that records each write and each flush in a log shared by both."""
+
+    def __init__(self, name: str, log: list[tuple[str, str]]) -> None:
+        """
+        Start recording.
+
+        Args:
+            name (str): ``out`` or ``err``.
+            log (list[tuple[str, str]]): The shared log: the name and the text, or ``flush``.
+        """
+        super().__init__()
+        self._name = name
+        self._log = log
+
+    def write(self, text: str, /) -> int:
+        """
+        Record a write.
+
+        Args:
+            text (str): The text.
+
+        Returns:
+            int: Its length.
+        """
+        self._log.append((self._name, text))
+        return len(text)
+
+    def flush(self) -> None:
+        """Record a flush."""
+        self._log.append((self._name, "flush"))
+
+
+def test_a_flush_of_the_command_and_the_errors_reach_the_log_before_the_commands_resume(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    log: list[tuple[str, str]] = []
+    monkeypatch.setattr(sys, "stdout", Recorder("out", log))
+    monkeypatch.setattr(sys, "stderr", Recorder("err", log))
+
+    def check(argv: Sequence[str], environ: Mapping[str, str]) -> int:
+        sys.stdout.write("report\n")
+        sys.stdout.flush()
+        sys.stderr.write("warning\n")
+        return EXIT_OK
+
+    main(environ(notify="false"), check=check)
+
+    (_, stop), *_ = log
+    token = stop.removeprefix("::stop-commands::").removesuffix("\n")
+    assert log == [
+        ("out", f"::stop-commands::{token}\n"),
+        ("out", "flush"),
+        ("out", "report\n"),
+        ("out", "flush"),  # the command's flush reached the real stream
+        ("err", "warning\n"),
+        ("err", "flush"),  # what the command wrote to stderr is out before the resume
+        ("out", f"::{token}::\n"),
+        ("out", "flush"),
+    ]
+
+
 def test_without_the_runner_variables_no_file_is_written(step: RunStep, tmp_path: Path) -> None:
     check = FakeCheck(writes=[("out", "the report\n")])
     result = step(environ(notify="false"), check, files=False)
@@ -790,6 +943,59 @@ def test_an_invalid_input_stops_the_step_before_the_command(step: RunStep) -> No
     ]
     assert result.outputs == "exit-code=2\n"
     assert result.summary is None
+
+
+def test_an_invalid_input_without_a_language_is_written_in_english(step: RunStep) -> None:
+    check = FakeCheck()
+    result = step(environ(notify="maybe"), check)
+
+    assert check.calls == []
+    assert result.lines() == ["::error title=TLSVigil::the input notify must be true or false"]
+
+
+def test_the_runner_files_keep_what_was_written_before_the_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The runner may have written to both files already; the step appends, as GitHub documents.
+    monkeypatch.chdir(tmp_path)
+    summary_file, outputs_file = tmp_path / "summary.md", tmp_path / "outputs.txt"
+    summary_file.write_bytes(b"# Earlier\n")
+    outputs_file.write_bytes(b"earlier=1\n")
+    env = environ(notify="false") | {
+        "GITHUB_STEP_SUMMARY": str(summary_file),
+        "GITHUB_OUTPUT": str(outputs_file),
+    }
+
+    main(env, check=FakeCheck(writes=[("out", "the report\n")]))
+
+    assert summary_file.read_bytes() == b"# Earlier\n### TLSVigil\n\n```\nthe report\n```\n"
+    assert outputs_file.read_bytes() == b"earlier=1\nexit-code=0\n"
+
+
+def test_the_module_runs_the_command_with_the_channel_inputs(
+    step: RunStep, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The module's own call of the command, not a stand-in: the Telegram token comes from its
+    # input only, so the command can judge its form only when the module hands it the inputs.
+    for variable in ("TLSVIGIL_TELEGRAM_TOKEN", "TLSVIGIL_TELEGRAM_CHAT_ID"):
+        monkeypatch.delenv(variable, raising=False)
+    (tmp_path / "tlsvigil.toml").write_text(
+        '[certificates]\nhosts = ["127.0.0.1:1"]\n\n[notifications]\nchannels = ["telegram"]\n',
+        encoding="utf-8",
+    )
+    env = environ(telegram_token="planted-token", telegram_chat_id="-100123")
+
+    result = step(env, None)
+
+    # The settings are read before any check, so the closed port is never tried. The token's
+    # form was judged and the chat id passed: both came from the inputs, where a command reading
+    # the step's own environment would find neither.
+    assert result.outputs == "exit-code=2\n"
+    assert result.err.splitlines() == [
+        "Nothing was checked: the environment variables of the notifications cannot be used.",
+        "  TLSVIGIL_TELEGRAM_TOKEN: must be a Telegram bot token: digits, ':', "
+        "then letters, digits, '_' or '-'",
+    ]
 
 
 # ---------------------------------------------------------------------------

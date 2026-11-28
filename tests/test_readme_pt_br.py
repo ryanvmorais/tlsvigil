@@ -5,8 +5,9 @@ Tests that the Portuguese README keeps the shape of the English one.
 that nobody carries over leaves Brazilian readers with an older tool than the one they installed.
 The tests compare structure, never wording: the order of the headings, the rows of the tables,
 the cross-links between the two files and the repository files the Portuguese links point at.
-Isolation: only the two READMEs and the existence of the files they link are read; when the tests
-run from a tree without them (an sdist), they are skipped.
+Isolation: only the two READMEs and the existence of the files they link are read. The tests run
+from a clone only (neither the sdist nor the wheel holds them), so a README that is missing or
+renamed fails them by its name.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import pytest
 
 # The repository root, one level above the tests folder.
 _ROOT = Path(__file__).resolve().parents[1]
-# The two files the tests compare; they are skipped when either is missing from the tree.
+# The two files the tests compare.
 _ENGLISH = _ROOT / "README.md"
 _PORTUGUESE = _ROOT / "README.pt-BR.md"
 
@@ -31,12 +32,6 @@ _TARGET = re.compile(r"\]\(([^)\s]+)\)")
 
 # An ATX heading; the run of "#" is its level.
 _HEADING = re.compile(r"^(#{1,6}) ")
-
-# Both READMEs are needed for every test below, so the mark is shared.
-_needs_both = pytest.mark.skipif(
-    not (_ENGLISH.is_file() and _PORTUGUESE.is_file()),
-    reason="the two READMEs are not in this source tree",
-)
 
 
 # ---------------------------------------------------------------------------
@@ -106,17 +101,14 @@ def _table_rows(path: Path, first_cell: str) -> int:
 # ---------------------------------------------------------------------------
 
 
-@_needs_both
 def test_both_readmes_have_the_same_headings_in_the_same_order() -> None:
     assert _levels(_PORTUGUESE) == _levels(_ENGLISH)
 
 
-@_needs_both
 def test_both_readmes_have_the_same_check_rows() -> None:
     assert _table_rows(_PORTUGUESE, "Verificação") == _table_rows(_ENGLISH, "Check")
 
 
-@_needs_both
 def test_both_readmes_have_the_same_comparison_rows() -> None:
     # The comparison table opens with an empty header cell in both languages.
     assert _table_rows(_PORTUGUESE, "") == _table_rows(_ENGLISH, "")
@@ -134,14 +126,12 @@ def test_both_readmes_have_the_same_comparison_rows() -> None:
     ],
     ids=["keys", "options", "exit-codes", "variables", "action-inputs", "action-outputs"],
 )
-@_needs_both
 def test_both_readmes_have_the_same_rows_in_the_command_tables(
     portuguese: str, english: str
 ) -> None:
     assert _table_rows(_PORTUGUESE, portuguese) == _table_rows(_ENGLISH, english)
 
 
-@_needs_both
 def test_each_readme_links_to_the_other_in_its_first_lines() -> None:
     english = "\n".join(_outside_fences(_ENGLISH)[:4])
     portuguese = "\n".join(_outside_fences(_PORTUGUESE)[:4])
@@ -150,7 +140,6 @@ def test_each_readme_links_to_the_other_in_its_first_lines() -> None:
     assert "(README.md)" in portuguese
 
 
-@_needs_both
 def test_the_portuguese_readme_links_resolve_inside_the_repository() -> None:
     # The Portuguese README is read on GitHub only, so each relative link must name a real path.
     text = _PORTUGUESE.read_text(encoding="utf-8")

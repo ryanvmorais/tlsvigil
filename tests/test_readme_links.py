@@ -6,7 +6,8 @@ description and resolves nothing, so the build rewrites every relative target to
 GitHub URL with the substitutions declared in ``pyproject.toml``. The tests apply those
 substitutions the way the build does and check both ends: each relative link names a real path,
 and nothing relative survives the rewrite. Isolation: only ``README.md`` and ``pyproject.toml``
-are read; when the tests run from a tree without the README, they are skipped.
+are read. The tests run from a clone only (neither the sdist nor the wheel holds them), so a
+README that is missing or renamed fails them by its name.
 """
 
 from __future__ import annotations
@@ -14,8 +15,6 @@ from __future__ import annotations
 import re
 import tomllib
 from pathlib import Path
-
-import pytest
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -28,11 +27,6 @@ _PYPROJECT = _ROOT / "pyproject.toml"
 
 # A Markdown link or image target: the text between "](" and the closing parenthesis.
 _TARGET = re.compile(r"\]\(([^)\s]+)\)")
-
-# Every test reads the README, so the mark is shared.
-_needs_readme = pytest.mark.skipif(
-    not _README.is_file(), reason="README.md is not in this source tree"
-)
 
 
 # ---------------------------------------------------------------------------
@@ -60,7 +54,6 @@ def _pypi_readme() -> str:
 # ---------------------------------------------------------------------------
 
 
-@_needs_readme
 def test_readme_relative_links_name_real_paths() -> None:
     relative = [
         t
@@ -75,7 +68,6 @@ def test_readme_relative_links_name_real_paths() -> None:
     assert missing == []
 
 
-@_needs_readme
 def test_no_relative_link_survives_the_pypi_rewrite() -> None:
     targets = _TARGET.findall(_pypi_readme())
 
