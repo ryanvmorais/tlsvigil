@@ -1,9 +1,11 @@
 """
 Tests that what is versioned speaks to whoever cloned the repository, not to one person.
 
-Two rules are guarded. The maintainer's first name appears only where authorship says it (the
-license and the package metadata), and the files written for an AI assistant (``CLAUDE.md`` and
-``.claude/``) and the template's files (``template/``) do not point at tools only one machine has.
+Three rules are guarded. The maintainer's first name appears only where authorship says it (the
+license and the package metadata). The files written for an AI assistant (``CLAUDE.md`` and
+``.claude/``), the specs (``specs/``) and the template's files (``template/``) do not point at
+commands only one person has. And no versioned file points at one machine: a personal folder, a
+Windows user folder, a rule that lives outside the repository, or the link of an AI session.
 
 Isolation: the tests ask ``git ls-files`` which files are versioned and read them as text, so
 nothing is created and nothing is written. When ``git`` is missing or the tests run from a source
@@ -26,28 +28,40 @@ import pytest
 # The repository root, one level above the tests folder.
 _ROOT = Path(__file__).resolve().parents[1]
 
+# This file spells every pattern it looks for, so every rule skips it.
+_SELF = "tests/test_impersonality.py"
+
 # The first name as a whole word: a URL such as ``github.com/ryanvmorais`` is lower case and one
 # word, so it does not match.
 _NAME = re.compile(r"\bRyan\b")
 
-# Authorship (the license, the package's and the Action's metadata) and this file, which has to
-# spell the name to look for it.
-_NAME_ALLOWED = frozenset(
-    {"LICENSE", "action.yml", "pyproject.toml", "tests/test_impersonality.py"}
-)
+# Authorship (the license, the package's and the Action's metadata) and this file.
+_NAME_ALLOWED = frozenset({"LICENSE", "action.yml", "pyproject.toml", _SELF})
 
-# Commands of personal skills, and the personal configuration folder. A slash command is a name
-# after a slash that no word, dot or slash precedes, so ``docs/stack.md`` is not one. The
-# families (``auditoria-``, ``atualizar-``) are matched by prefix, so a new member is covered.
+# Commands of personal skills. A slash command is a name after a slash that no word, dot or slash
+# precedes, so ``docs/stack.md`` is not one; a dot after the name ends a sentence unless a letter
+# follows it, as in a file name (``/stack.md``). The families (``auditoria-``, ``atualizar-``) are
+# matched by prefix, so a new member is covered; ``qualidade-python`` comes before ``qualidade``,
+# which the lookahead would otherwise refuse at the hyphen.
 _PERSONAL_TOOLS = re.compile(
     r"(?<![\w/.~-])/(?:idioma|spec|estilo-arquivos|fechar-sessao|revisar-dependabot|"
-    r"nova-interface|stack|novo-projeto|preparar-release|qualidade|limpar-branches|"
-    r"enxugar-memoria|auditoria-[a-z]+|atualizar-[a-z]+)(?![\w/.-])|~/\.claude"
+    r"nova-interface|stack|novo-projeto|preparar-release|qualidade-python|qualidade|"
+    r"limpar-branches|enxugar-memoria|auditoria-[a-z]+|atualizar-[a-z]+)(?![\w/-]|\.\w)"
 )
 
-# The folders held to the rule on personal tools, besides CLAUDE.md: the assistant's own files and
-# the template, which other repositories copy.
-_SCOPED = (".claude/", "template/")
+# The folders held to the rule on personal tools, besides CLAUDE.md: the assistant's own files,
+# the specs, which an assistant reads before it works, and the template, which other repositories
+# copy.
+_SCOPED = (".claude/", "specs/", "template/")
+
+# What exists on one machine only: the folder of personal notes, the personal configuration
+# folder of the assistant, a Windows user folder, a rule kept outside the repository, and the link
+# of an AI session. A path such as ``.claude/hooks`` has no ``~`` before it, so it does not match.
+_MACHINE_ONLY = re.compile(
+    r"orientacoes-pessoais|~[\\/]\.claude\b|\b[a-z]:[\\/]+users[\\/]+|claude\.md global|"
+    r"global claude\.md|regra global|claude\.ai/(?:code/)?artifacts?/",
+    re.IGNORECASE,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -109,19 +123,33 @@ def test_the_name_of_the_maintainer_is_only_in_authorship() -> None:
     assert found == []
 
 
-def test_assistant_files_and_the_template_do_not_point_at_personal_tools() -> None:
+def test_assistant_files_specs_and_the_template_do_not_point_at_personal_tools() -> None:
     """
-    ``CLAUDE.md``, ``.claude/`` and ``template/`` name no personal skill and no personal folder.
+    ``CLAUDE.md``, ``.claude/``, ``specs/`` and ``template/`` name no personal skill.
 
     ``template/`` is copied whole into the template repository, and from there into every
     repository made from it, so what it says reaches people who never cloned this one.
     """
-    names = [n for n in _versioned_files() if n == "CLAUDE.md" or n.startswith(_SCOPED)]
+    names = [
+        n for n in _versioned_files() if (n == "CLAUDE.md" or n.startswith(_SCOPED)) and n != _SELF
+    ]
     found = [
         n for n in names if (text := _read_text(n)) is not None and _PERSONAL_TOOLS.search(text)
     ]
 
-    # Guards the check against an empty selection: the hooks and the template are versioned.
-    assert any(n.startswith(".claude/") for n in names)
-    assert any(n.startswith("template/") for n in names)
+    # Guards the check against an empty selection: each scoped folder holds versioned files.
+    assert "CLAUDE.md" in names
+    for folder in _SCOPED:
+        assert any(n.startswith(folder) for n in names), folder
+    assert found == []
+
+
+def test_no_versioned_file_points_at_one_machine() -> None:
+    """No versioned file names a personal folder, a user folder, an outside rule or a session."""
+    names = [n for n in _versioned_files() if n not in ("uv.lock", _SELF)]
+    found = [n for n in names if (text := _read_text(n)) is not None and _MACHINE_ONLY.search(text)]
+
+    # Guards the check against an empty selection: the files a stray path would most likely
+    # reach are read.
+    assert {"CLAUDE.md", "README.md", "README.pt-BR.md"} <= set(names)
     assert found == []
