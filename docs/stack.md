@@ -246,7 +246,8 @@ password of the environment. `STARTTLS` is required, never opportunistic: a serv
 offer it, or whose certificate fails verification, ends the session before `AUTH`. The message is
 an `email.message.EmailMessage` with the policy `email.policy.SMTP`, which refuses a line break in
 a header. Small subclasses of `smtplib.SMTP` and `SMTP_SSL` put the whole session under one
-deadline (the socket timeout is set to the time left before each line), cap a reply at 100 lines,
+deadline (the socket timeout is set to the time left before each read of the socket, so a server
+that sends one byte at a time cannot stretch a line past it), cap a reply at 100 lines,
 and greet the server as `localhost`, so the runner's name is never looked up or sent.
 
 **Why this:** the standard library already speaks SMTP; an e-mail service SDK would be a dependency

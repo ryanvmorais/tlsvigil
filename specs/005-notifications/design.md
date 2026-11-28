@@ -706,6 +706,13 @@ which is what RF-10 guards.
    translated line (the state read as empty, the state that cannot be written); the command's
    `warn` redacts it and writes it to the standard error. A return value would lose the line of a
    failed write when a channel's bug ends the run, since the state is saved in a `finally`.
+5. **ADR-6: the time left is set before each read of the socket, not before each line.** A line
+   read with `readline` takes as many reads of the socket as it needs, each with the whole
+   timeout again, so a server that sent one byte now and then held a line of up to 8,192 bytes
+   for thousands of timeouts. `getreply` reads each line through `_readline`, which sets the time
+   left and reads the socket once at most (`peek`) per round, as `https.py` reads a body (spec
+   `003`, ADR-3). The test is a greeting that drips one byte every 0.05 s against a deadline of
+   0.4 s.
 
 ## Implementation notes
 
