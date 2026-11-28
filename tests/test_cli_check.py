@@ -31,7 +31,7 @@ from runs import leaf, serve_registry
 from tls_server import LocalServer
 from tlsvigil import cli
 from tlsvigil.cli import EXIT_ATTENTION, EXIT_INTERNAL, EXIT_OK, EXIT_USAGE, main
-from tlsvigil.i18n import MESSAGES, Lang
+from tlsvigil.i18n import MESSAGES, Lang, translate
 from tlsvigil.runner import Report
 
 Serve = Callable[..., LocalServer]
@@ -498,6 +498,77 @@ def test_the_text_of_the_file_is_escaped_in_a_problem(
     assert code == EXIT_USAGE
     assert ESC not in err
     assert f"  {BACKSLASH}x1b[2J: unknown key" in err
+
+
+def test_the_path_given_by_hand_is_escaped_in_the_heading_and_the_problem(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A right-to-left override is a name every system accepts; the file does not exist.
+    missing = tmp_path / f"other{chr(0x202E)}.toml"
+    shown = str(missing).replace(chr(0x202E), f"{BACKSLASH}u202e")
+
+    code = main(["check", "--config", str(missing)])
+
+    assert code == EXIT_USAGE
+    assert capsys.readouterr().err.splitlines() == [
+        f"Nothing was checked: the configuration {shown} cannot be used.",
+        f"  the file {shown} does not exist",
+    ]
+
+
+def test_a_problem_the_error_stream_cannot_encode_is_escaped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A redirected error stream on Windows: a legacy code page with no Japanese in it.
+    name = chr(0x8A2D) + chr(0x5B9A)  # "setting"
+    missing = tmp_path / f"{name}.toml"
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", newline="\n")
+    monkeypatch.setattr(sys, "stderr", stream)
+
+    code = main(["check", "--config", str(missing)])
+
+    stream.flush()
+    written = stream.buffer.getvalue().decode("cp1252")
+    escaped = str(missing).replace(name, f"{BACKSLASH}u8a2d{BACKSLASH}u5b9a")
+    assert code == EXIT_USAGE
+    assert written.splitlines() == [
+        f"Nothing was checked: the configuration {escaped} cannot be used.",
+        f"  the file {escaped} does not exist",
+    ]
+
+
+def test_notify_without_a_channel_is_told_in_the_language_of_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write_config(tmp_path, 'lang = "pt-BR"\n[notifications]\n' + _domains_toml(NO_RDAP))
+    monkeypatch.chdir(tmp_path)
+
+    code = main(["check", "--notify"])
+
+    assert code == EXIT_USAGE
+    assert capsys.readouterr().err.splitlines() == [
+        translate(Lang.PT_BR, "cli.file_heading", path="tlsvigil.toml"),
+        "  notifications.channels: " + translate(Lang.PT_BR, "config.no_channel"),
+    ]
+
+
+def test_notify_reads_the_variables_of_the_process_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # No environ= seam: the run of a person or a workflow reads os.environ. The token is set
+    # and well formed, so only the chat is named; an empty environment would name both.
+    monkeypatch.setenv("TLSVIGIL_TELEGRAM_TOKEN", "123:token-of-this-test")
+    monkeypatch.setenv("TLSVIGIL_TELEGRAM_CHAT_ID", "not a chat")
+    _write_config(tmp_path, '[notifications]\nchannels = ["telegram"]\n' + _domains_toml(NO_RDAP))
+    monkeypatch.chdir(tmp_path)
+
+    code = main(["check", "--notify"])
+
+    assert code == EXIT_USAGE
+    assert capsys.readouterr().err.splitlines() == [
+        translate(Lang.EN, "cli.environment_heading"),
+        "  TLSVIGIL_TELEGRAM_CHAT_ID: " + translate(Lang.EN, "env.invalid.chat_id"),
+    ]
 
 
 def test_an_invalid_file_opens_no_connection(

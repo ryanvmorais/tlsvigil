@@ -19,7 +19,7 @@ from tlsvigil import __version__, certificate, rdap
 from tlsvigil.config import Channel
 from tlsvigil.delivery import Delivery, DeliveryOutcome
 from tlsvigil.i18n import Lang
-from tlsvigil.output import NAME_WIDTH_CAP, SCHEMA_VERSION, printable, render_json, render_text
+from tlsvigil.output import SCHEMA_VERSION, printable, render_json, render_text
 from tlsvigil.runner import STATUSES, Report
 
 # The report of the design's example: three need attention, one of each status.
@@ -109,6 +109,8 @@ def test_printable_escapes_what_would_act_on_a_terminal(text: str, shown: str) -
         pytest.param("Autoridade Certificadora São Paulo", id="accented"),
         pytest.param("日本の認証局", id="Japanese"),
         pytest.param("a\\x1b b {0} {x}", id="backslash, space and braces"),
+        # A space separator (Zs) other than the ASCII space: its escape would differ.
+        pytest.param("a" + chr(0xA0) + "b", id="no-break space (Zs)"),
         pytest.param("", id="empty"),
     ],
 )
@@ -262,13 +264,14 @@ def test_the_name_column_is_as_wide_as_the_widest_name() -> None:
 
 
 def test_a_name_over_the_cap_pushes_its_detail_instead_of_being_cut() -> None:
-    long_name = "a" * (NAME_WIDTH_CAP + 5) + ".com"
+    # 40, written here: the cap of the design, not the constant (RF-06).
+    long_name = "a" * 45 + ".com"
     report = reports.report(reports.dated("short.com"), reports.dated(long_name))
 
     short_line, long_line = _lines(report)
 
     assert f"  {long_name}  domain expires" in long_line
-    assert short_line.index("domain") == len("EXPIRING  ") + NAME_WIDTH_CAP + 2
+    assert short_line.index("domain") == len("EXPIRING  ") + 40 + 2
     assert long_line.index("domain") == len("EXPIRING  ") + len(long_name) + 2
 
 
@@ -323,6 +326,12 @@ def test_a_name_from_the_configuration_is_escaped_too() -> None:
     report = reports.report(reports.dated("exa\u202emple.com"))
 
     assert _lines(report)[0].split()[1] == "exa\\u202emple.com"
+
+
+def test_the_name_of_a_host_is_escaped_too() -> None:
+    report = reports.report(reports.verified("exa" + chr(0x202E) + "mple.com"))
+
+    assert _lines(report)[0].split()[1] == "exa\\u202emple.com:443"
 
 
 # ---------------------------------------------------------------------------
@@ -473,6 +482,30 @@ def test_outside_text_is_escaped_by_the_encoder() -> None:
     # The document keeps the exact text; only the text output escapes it for a terminal.
     certificate_object = json.loads(text)["certificates"][0]
     assert certificate_object["issuer_common_name"] == "\x1b[31mR1\u202e"
+
+
+def test_every_time_in_the_document_is_given_in_utc() -> None:
+    # 22:30 in São Paulo on the 27th: the same moments, at another offset.
+    evening = datetime(2026, 11, 27, 22, 30, tzinfo=timezone(timedelta(hours=-3)))
+    certificate_item = reports.verified()
+    certificate_item = replace(
+        certificate_item,
+        result=replace(certificate_item.result, checked_at=evening, not_after=evening),
+    )
+    domain_item = reports.dated()
+    domain_item = replace(
+        domain_item, result=replace(domain_item.result, checked_at=evening, expiration=evening)
+    )
+    report = replace(reports.report(certificate_item, domain_item), started_at=evening)
+
+    document = json.loads(render_json(report, 0))
+
+    utc = "2026-11-28T01:30:00+00:00"
+    assert document["started_at"] == utc
+    (certificate_object,) = document["certificates"]
+    assert (certificate_object["checked_at"], certificate_object["not_after"]) == (utc, utc)
+    (domain_object,) = document["domains"]
+    assert (domain_object["checked_at"], domain_object["expiration"]) == (utc, utc)
 
 
 def test_the_exit_code_is_written_as_given() -> None:
