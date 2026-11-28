@@ -18,7 +18,7 @@ from collections.abc import Callable
 import pytest
 import trustme
 
-from network_guard import NetworkAccessError, NetworkGuard
+from network_guard import NetworkAccessError, NetworkGuard, address_allowed, name_allowed
 from tls_server import LocalServer
 
 # ---------------------------------------------------------------------------
@@ -58,6 +58,52 @@ def test_the_older_lookups_of_a_loopback_address_are_allowed(network_guard: Netw
     assert socket.gethostbyname_ex("localhost")[2]
 
     assert network_guard.lookups == ["127.0.0.1", "localhost"]
+
+
+def test_connect_ex_to_the_local_server_is_allowed(network_guard: NetworkGuard) -> None:
+    with LocalServer("silent") as server, socket.socket() as sock:
+        assert sock.connect_ex((server.host, server.port)) == 0
+
+    assert network_guard.connects == [(server.host, server.port)]
+
+
+@pytest.mark.parametrize(
+    ("host", "allowed"),
+    [
+        (None, True),  # a local wildcard
+        ("localhost", True),
+        (b"localhost", True),
+        ("LOCALHOST", True),
+        ("localhost.", True),  # the root label written out
+        ("192.0.2.1", True),  # an IP literal needs no lookup; the connect decides
+        ("localhost.example", False),
+        (b"example.com", False),
+    ],
+    ids=repr,
+)
+def test_which_names_may_be_resolved(host: object, allowed: bool) -> None:
+    assert name_allowed(host) is allowed
+
+
+@pytest.mark.parametrize(
+    ("address", "allowed"),
+    [
+        (("127.0.0.1", 443), True),
+        ((b"127.0.0.1", 443), True),
+        (("::1", 443, 0, 0), True),
+        (("LOCALHOST", 443), True),
+        ("/run/tlsvigil.sock", True),  # AF_UNIX: a path on this machine
+        (b"/run/tlsvigil.sock", True),
+        (("192.0.2.1", 443), False),
+        ((b"192.0.2.1", 443), False),
+        ((0x7F000001, 443), False),  # not text: never read as an address
+        (["127.0.0.1", 443], False),  # not the tuple the socket API takes
+        ((), False),
+    ],
+    ids=repr,
+)
+def test_which_addresses_may_be_connected_to(address: object, allowed: bool) -> None:
+    assert address_allowed(address) is allowed
 
 
 # ---------------------------------------------------------------------------
