@@ -313,6 +313,10 @@ def test_the_bootstrap_runs_the_module_isolated_and_in_utf8_mode() -> None:
     assert _bootstrap(_SOURCE)[1:5] == ["-I", "-X", "utf8", "-c"]
 
 
+# ---------------------------------------------------------------------------
+# The script of the Check step: the version check and the choice of Python (ADR-2)
+# ---------------------------------------------------------------------------
+
 # The version check of the Check step: the code after `-c` in the loop over the candidates.
 _PROBE = re.compile(r"-c '([^']*version_info[^']*)'")
 
