@@ -420,6 +420,15 @@ TLSVigil is deliberately small. For each limit below, what to reach for instead.
 - **The schedule is best effort.** GitHub may start a scheduled workflow late, or skip a run when
   its runners are under heavy load. *Instead:* keep the warning threshold at several days, so one
   missed run never costs you the warning.
+- **One state per repository.** The Action keeps its state in the repository's Actions cache and
+  its warnings in one issue, so two workflows that run it with `notify` in the same repository
+  share both, and each run takes the other's hosts and domains for ones removed from the
+  configuration. *Instead:* list every host and domain in one `tlsvigil.toml`, or give each list a
+  repository of its own.
+- **A run has ten minutes.** The checks run one after another, and a name that does not answer
+  takes up to `timeout` seconds (10 by default), so about 60 of them that all hang fill the
+  `timeout-minutes: 10` of the template's workflow, and the run is stopped before it notifies.
+  *Instead:* raise `timeout-minutes` as the list grows, or lower `timeout`.
 - **It is not an uptime monitor.** It does not tell you that a site is down, only that a
   certificate or a domain is about to expire. *Instead:*
   [Uptime Kuma](https://github.com/louislam/uptime-kuma) on a server of yours.

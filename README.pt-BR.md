@@ -422,6 +422,15 @@ O TLSVigil é pequeno de propósito. Para cada limite abaixo, o que usar no luga
 - **O agendamento é de melhor esforço.** O GitHub pode começar um workflow agendado com atraso, ou
   pular uma execução quando os runners estão sobrecarregados. *No lugar:* mantenha o limite de
   aviso em vários dias, para que uma execução perdida nunca custe o aviso.
+- **Um estado por repositório.** A Action guarda o estado no cache de Actions do repositório e os
+  avisos numa issue só, então dois workflows que a rodam com `notify` no mesmo repositório dividem
+  os dois, e cada execução toma os hosts e domínios do outro por tirados da configuração. *No
+  lugar:* ponha todos os hosts e domínios num só `tlsvigil.toml`, ou dê a cada lista um
+  repositório próprio.
+- **Uma execução tem dez minutos.** As verificações rodam uma depois da outra, e um nome que não
+  responde leva até `timeout` segundos (10 por padrão), então uns 60 deles que travem todos enchem
+  o `timeout-minutes: 10` do workflow do modelo, e a execução para antes de notificar. *No lugar:*
+  aumente o `timeout-minutes` conforme a lista cresce, ou diminua o `timeout`.
 - **Ele não é monitor de disponibilidade.** Não diz que um site caiu, só que um certificado ou um
   domínio está para vencer. *No lugar:* o [Uptime Kuma](https://github.com/louislam/uptime-kuma)
   num servidor seu.
