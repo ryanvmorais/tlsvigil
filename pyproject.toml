@@ -61,6 +61,7 @@ tlsvigil = "tlsvigil.cli:main"
 Homepage = "https://github.com/ryanvmorais/tlsvigil"
 Repository = "https://github.com/ryanvmorais/tlsvigil"
 Issues = "https://github.com/ryanvmorais/tlsvigil/issues"
+Changelog = "https://github.com/ryanvmorais/tlsvigil/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [

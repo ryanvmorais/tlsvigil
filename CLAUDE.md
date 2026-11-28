@@ -114,7 +114,9 @@ tests/              # pytest; the CLI is driven through main(argv), and the docs
   certs.py          # the test certificates trustme does not make (self-signed, no AKI)
 specs/              # spec-driven development: requirements → design → tasks per feature
 docs/               # stack.md: each technology and why it was chosen;
+                    #   stability.md: what SemVer promises (the public surface);
                     #   images/: the logo (one evenodd <path>) and the social preview
+CHANGELOG.md        # Keep a Changelog; a user-visible change adds its entry to [Unreleased]
 .githooks/          # versioned pre-commit hook (core.hooksPath)
 .claude/            # Claude Code hooks: format on edit, validate at turn end, guard uv.lock
 .github/            # CI, CodeQL, dependency review, weekly pip-audit, Dependabot, templates
@@ -200,6 +202,8 @@ for word.
   Linux and on Windows. Ruff and black target `py312` and mypy runs with `python_version = "3.12"`,
   so syntax newer than the floor fails the lint. Review when 3.12 reaches end of life
   (2028-10-31).
+- **Changelog:** a user-visible change adds its entry under `[Unreleased]` in `CHANGELOG.md` in
+  the same PR; [docs/stability.md](docs/stability.md) says what is public surface and what breaks it.
 - **Commits:** Conventional Commits (`feat`, `fix`, `docs`, `chore`, `ci`, `deps`…), squash-merged.
 
 ## Quality and automation
