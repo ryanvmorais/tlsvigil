@@ -29,6 +29,9 @@ sequence. Activate the hook once per clone with `git config core.hooksPath .gith
   except `README.pt-BR.md`. See [CLAUDE.md](CLAUDE.md).
 - **Two READMEs:** `README.md` and `README.pt-BR.md` change together, in the same pull request;
   `tests/test_readme_pt_br.py` compares their headings and tables.
+- **Changelog:** a change a user notices adds its entry under `[Unreleased]` in
+  [CHANGELOG.md](CHANGELOG.md), in the same pull request. What counts as a breaking change is in
+  [docs/stability.md](docs/stability.md).
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`,
   `docs:`, `refactor:`, `test:`, `chore:`). Pull requests are squash-merged.
 - **Issues and PRs:** a bug or a feature starts as an issue (forms in `.github/ISSUE_TEMPLATE/`);
