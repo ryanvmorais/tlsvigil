@@ -128,11 +128,22 @@ def test_a_service_without_a_usable_https_url_is_dropped(url: str) -> None:
 
     assert bootstrap.base_url_for("example.com") is None
     assert bootstrap.base_url_for("example.br") == BR_URL
+    # Dropped, not kept without a URL.
+    assert bootstrap.services == ((("br",), BR_URL),)
 
 
 def test_the_first_usable_https_url_of_a_service_is_chosen() -> None:
     bootstrap = parse(
-        [["com"], ["http://rdap.example/com/", "https://user@rdap.example/", COM_URL, BR_URL]]
+        [
+            ["com"],
+            [
+                "https://rdap.example:99999/com/",
+                "http://rdap.example/com/",
+                "https://user@rdap.example/",
+                COM_URL,
+                BR_URL,
+            ],
+        ]
     )
 
     assert bootstrap.base_url_for("example.com") == COM_URL
@@ -157,6 +168,8 @@ def test_the_entry_with_the_longest_suffix_wins(services: tuple[list[list[str]],
     assert bootstrap.base_url_for("example.com.br") == COM_BR_URL
     assert bootstrap.base_url_for("www.example.com.br") == COM_BR_URL
     assert bootstrap.base_url_for("example.net.br") == BR_URL
+    # An entry can be the whole name.
+    assert bootstrap.base_url_for("com.br") == COM_BR_URL
 
 
 def test_an_entry_matches_whole_labels_only() -> None:

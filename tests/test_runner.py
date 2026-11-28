@@ -13,6 +13,7 @@ from __future__ import annotations
 import ssl
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
 
 import pytest
 import trustme
@@ -22,6 +23,7 @@ import runs
 from http_server import LocalHTTPServer
 from runs import BOOTSTRAP_PATH, leaf, serve_registry
 from tls_server import LocalServer
+from tlsvigil import certificate, rdap
 from tlsvigil.config import Config, DomainEntry, HostEntry
 from tlsvigil.runner import ATTENTION, STATUSES, Report, run
 
@@ -83,6 +85,9 @@ def test_the_items_keep_the_order_of_the_configuration(
     ]
     assert [item.entry for item in report.certificates] == list(config.hosts)
     assert [item.entry for item in report.domains] == list(config.domains)
+    # Each check counts from the time of the run, not from its own clock.
+    assert [item.result.checked_at for item in report.certificates] == [now, now]
+    assert [item.result.checked_at for item in report.domains] == [now, now]
     assert report.counts() == {
         "total": 4,
         "attention": 1,
@@ -121,6 +126,47 @@ def test_each_entry_is_classified_against_its_own_threshold(
     assert [item.status for item in report.certificates] == ["ok", "expiring"]
     assert [item.result.days_left for item in report.domains] == [30, 30]
     assert [item.status for item in report.domains] == ["ok", "expiring"]
+
+
+def test_the_timeout_of_the_configuration_reaches_every_check(
+    monkeypatch: pytest.MonkeyPatch,
+    ca: trustme.CA,
+    serve: Serve,
+    client_context: ssl.SSLContext,
+    https_server: LocalHTTPServer,
+) -> None:
+    """Spies that call the real checks: the result stays the one of the run."""
+    now = runs.now()
+    server = serve(leaf(ca, now, timedelta(days=90)))
+    bootstrap_url = serve_registry(https_server, {"example.com": now + timedelta(days=300)})
+    timeouts: list[tuple[str, float]] = []
+    check_certificate = certificate.check_certificate
+    rdap_client = rdap.RdapClient
+
+    def certificate_spy(*args: Any, **kwargs: Any) -> certificate.CertificateResult:
+        """Record the timeout, then run the real check."""
+        timeouts.append(("certificate", kwargs["timeout"]))
+        return check_certificate(*args, **kwargs)
+
+    def client_spy(*args: Any, **kwargs: Any) -> rdap.RdapClient:
+        """Record the timeout, then build the real client."""
+        timeouts.append(("domain", kwargs["timeout"]))
+        return rdap_client(*args, **kwargs)
+
+    monkeypatch.setattr(certificate, "check_certificate", certificate_spy)
+    monkeypatch.setattr(rdap, "RdapClient", client_spy)
+    config = Config(
+        lang=None,
+        timeout=2.5,
+        hosts=(HostEntry("localhost", server.port, 14),),
+        domains=(DomainEntry("example.com", 30),),
+    )
+
+    report = run(config, context=client_context, bootstrap_url=bootstrap_url, now=now)
+
+    assert timeouts == [("certificate", 2.5), ("domain", 2.5)]
+    assert [item.status for item in report.certificates] == ["ok"]
+    assert [item.status for item in report.domains] == ["ok"]
 
 
 def test_a_run_without_domains_sends_nothing_to_the_bootstrap(
