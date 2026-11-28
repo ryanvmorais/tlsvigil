@@ -174,8 +174,8 @@ both end as "not checked", never as a guess.
 ### `argparse`
 
 The command line: `tlsvigil --version` and the `check` sub-command with `--config`, `--host`,
-`--domain`, `--json` and `--lang`. `main(argv)` takes the argument list and returns the exit code
-(`0` to `3`) instead of calling `sys.exit`, so the tests drive it in-process.
+`--domain`, `--json`, `--lang`, `--notify` and `--state`. `main(argv)` takes the argument list and
+returns the exit code (`0` to `4`) instead of calling `sys.exit`, so the tests drive it in-process.
 
 **Why this:** against click, typer and rich, each of which is a dependency, `argparse` is enough for
 a handful of flags.

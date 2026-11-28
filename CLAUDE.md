@@ -189,7 +189,9 @@ for word.
   and `tests/test_readme_links.py` checks that the links of `README.md` still
   resolve after the build rewrites them for PyPI.
 - **Impersonal text:** what is versioned speaks to whoever cloned the repository; the maintainer's
-  name appears only in authorship (`tests/test_impersonality.py`).
+  name appears only in authorship, `CLAUDE.md`, `.claude/`, `specs/` and `template/` name no
+  personal command, and no file points at one machine or at an AI session
+  (`tests/test_impersonality.py`).
 - **File style:** follow the file you are editing: docstrings with `Args:` / `Returns:`, full
   annotations and `# why` comments.
 - **Python floor:** 3.12, tested in CI with 3.13, 3.14 and the newest stable release (3.15), on
