@@ -713,6 +713,15 @@ which is what RF-10 guards.
    left and reads the socket once at most (`peek`) per round, as `https.py` reads a body (spec
    `003`, ADR-3). The test is a greeting that drips one byte every 0.05 s against a deadline of
    0.4 s.
+6. **ADR-3: the adoption lists only the bot's open issues.** The list asked for every open issue,
+   pull requests included, and read one page of 100 within the cap of 1 MiB. Anyone may open
+   issues in a public repository, so newer issues by others could fill that page, and a few long
+   ones could push the answer past the cap; either way a lost state opened a second issue, or
+   failed the delivery on every run. The list is now
+   `GET /repos/{repository}/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100`, so
+   GitHub leaves the others out; the channel still checks the author, the marker and the pull
+   request itself. The tests fill the page with 100 newer issues by another author, and pass the
+   cap with 20 bodies of 65,536 characters.
 
 ## Implementation notes
 
