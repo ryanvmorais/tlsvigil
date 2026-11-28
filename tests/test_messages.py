@@ -150,6 +150,30 @@ def test_a_reason_the_catalogue_does_not_know_is_shown_as_it_is() -> None:
     assert detail(odd, NOW, Lang.EN) == "certificate failed verification: new_reason\\x1b"
 
 
+def test_a_reason_the_catalogue_does_not_know_reaches_github_only_as_a_code_span() -> None:
+    # The reason a change had before comes from the state file, which may hold any string: on
+    # GitHub it must render as text, never as a link or a mention; elsewhere it is plain text.
+    odd = "[a link](https://example.net) @someone"
+    before = Finding("certificate:a.example:443", "a.example:443", "invalid", odd)
+    now = Finding("certificate:a.example:443", "a.example:443", "invalid", "hostname_mismatch")
+    plan = Plan((Event(EventKind.CHANGED, now, before),), (now,))
+    found = "certificate failed verification: the certificate is not for this host"
+
+    assert comment(plan, NOW, Lang.EN).splitlines()[0] == (
+        f"- Changed: `a.example:443`, {found} (was invalid: `{odd}`)"
+    )
+    assert mail_body(plan, NOW, Lang.EN).splitlines()[0] == (
+        f"Changed: a.example:443, {found} (was invalid: {odd})"
+    )
+    # The same for an entry of the view: the issue body has a code span, the e-mail plain text.
+    odd_now = Finding("certificate:a.example:443", "a.example:443", "invalid", odd)
+    assert f"verification: `{odd}`" in issue_body((odd_now,), NOW, Lang.EN)
+    quiet = Plan((Event(EventKind.NEW, odd_now),), (odd_now,))
+    assert mail_body(quiet, NOW, Lang.EN).splitlines()[0] == (
+        f"New: a.example:443, certificate failed verification: {odd}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # The issue and the days left
 # ---------------------------------------------------------------------------

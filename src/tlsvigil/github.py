@@ -3,9 +3,10 @@ The GitHub channel: one issue in the repository of the run, kept up to date (spe
 
 :meth:`GitHubChannel.deliver` works in three steps, with four requests at most (RNF-05):
 
-1. **Find the issue.** The one whose number the state keeps, while it is open and by the same
-   author; or else the oldest open issue by ``github-actions[bot]`` whose body starts with the
-   marker, which only TLSVigil writes (ADR-3).
+1. **Find the issue.** The one whose number the state keeps, while it is open, by the same author
+   and either by ``github-actions[bot]`` or with a body that starts with the marker; or else the
+   oldest open issue by ``github-actions[bot]`` whose body starts with the marker, which only
+   TLSVigil writes (ADR-3).
 2. **Tell.** A comment with the events on the issue found, or a new issue when there is none and
    something needs attention. Only these two notify the watchers (ADR-4).
 3. **Bring the issue found up to date.** Its title and body rewritten on every run, and the issue
@@ -135,7 +136,7 @@ def _github_message(response: https.Response) -> str | None:
     """
     try:
         document = json.loads(response.body)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: a deeply nested body
         return None
     message = document.get("message") if isinstance(document, dict) else None
     return message if isinstance(message, str) else None
@@ -319,7 +320,7 @@ class GitHubChannel:
         """
         try:
             return json.loads(response.body)
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: a deeply nested body
             raise _Failed(translate(lang, "github.invalid")) from None
 
     def _read_issue(self, response: https.Response, lang: Lang) -> _Issue:
@@ -365,7 +366,16 @@ class GitHubChannel:
             response = self._send("GET", f"/repos/{repository}/issues/{part.issue}", lang)
             if 200 <= response.status < 300:
                 issue = self._read_issue(response, lang)
-                if issue.open and issue.author == part.author and not issue.pull_request:
+                # The state is a file, not a proof. The bot's issue can only be a workflow's; with
+                # another token, whose login may have opened any issue, the body must also start
+                # with the marker, which every run writes back.
+                trusted = issue.author == BOT_LOGIN or issue.body.startswith(MARKER)
+                if (
+                    issue.open
+                    and issue.author == part.author
+                    and trusted
+                    and not issue.pull_request
+                ):
                     return issue.number, issue.author
                 # Closed by a person, or no longer TLSVigil's: forgotten, and left untouched.
             elif response.status not in _GONE:

@@ -319,6 +319,36 @@ def test_a_kept_number_on_an_issue_by_someone_else_is_forgotten(
     assert (theirs.body, theirs.comments, theirs.state) == (MARKER, [], "open")
 
 
+@pytest.mark.parametrize(
+    ("body", "operations"),
+    [
+        ("notes of the maintainer", ["get", "list", "create"]),
+        (MARKER + chr(10) + "the old body", ["get", "comment", "update"]),
+    ],
+    ids=["no-marker", "marker"],
+)
+def test_a_kept_issue_of_another_token_s_login_needs_the_marker(
+    channel: GitHubChannel, fake: FakeGitHub, body: str, operations: list[str]
+) -> None:
+    # A token other than the workflow's opens issues as its own login, which may have opened
+    # any issue of the repository: the state's number counts only on an issue with the marker.
+    issue = fake.add("an issue", body, author="maintainer")
+    part = ChannelState(_told(WARN), REPOSITORY, 1, "maintainer")
+
+    delivery, state = _deliver(
+        channel, fake, Plan((Event(EventKind.NEW, SOONER),), (SOONER,)), part
+    )
+
+    assert fake.operations == operations
+    assert delivery.outcome is DeliveryOutcome.SENT
+    if operations[-1] == "create":
+        assert (delivery.issue, state.issue, state.author) == (2, 2, BOT_LOGIN)
+        assert (issue.body, issue.comments, issue.state) == (body, [], "open")
+    else:
+        assert (delivery.issue, state.issue, state.author) == (1, 1, "maintainer")
+        assert len(issue.comments) == 1
+
+
 def test_a_kept_number_on_a_pull_request_is_forgotten(
     channel: GitHubChannel, fake: FakeGitHub
 ) -> None:
@@ -453,6 +483,9 @@ def _listing(**changes: object) -> Route:
         ("create", Route(201, b'{"number": "1"}'), "GitHub sent an answer TLSVigil cannot read"),
         ("list", Route(200, b'{"issues": []}'), "GitHub sent an answer TLSVigil cannot read"),
         ("list", Route(200, b"[1]"), "GitHub sent an answer TLSVigil cannot read"),
+        # Nested deeper than the parser recurses, well under the cap: read as JSON that is not.
+        ("list", Route(200, b"[" * 300_000), INVALID),
+        ("get", Route(500, b"[" * 300_000), "GitHub answered HTTP 500"),
         (
             "list",
             Route(200, b'[{"number": 1, "state": "open", "user": {"login": "x"}, "body": 5}]'),

@@ -58,7 +58,7 @@ def _refusal(response: https.Response, lang: Lang) -> str | None:
     """
     try:
         document = json.loads(response.body)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: a deeply nested body
         document = None
     if not isinstance(document, dict):
         if 200 <= response.status < 300:

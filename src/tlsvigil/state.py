@@ -340,7 +340,7 @@ def load_state(path: Path) -> tuple[State, Notice | None]:
         document = json.loads(data.decode("utf-8"))
     except UnicodeDecodeError:
         return empty("not_utf8")
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: deeply nested, well under the cap
         return empty("invalid")
 
     version = document.get("version") if isinstance(document, dict) else None

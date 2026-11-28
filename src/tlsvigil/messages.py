@@ -5,11 +5,11 @@ This is the only module that writes a notification (RF-11). An entry is told wit
 of the text output of spec 004 (the days left and the date, the reason, the kind of error), so the
 two never drift apart; the days left are counted from the moment the run started.
 
-Outside text is data (RNF-04, ADR-5): for GitHub every name is a Markdown code span, whose fence
-is longer than any run of backticks inside, so GitHub renders no markup, link, mention or
-reference in it; for Telegram and e-mail, which are sent as plain text, every name only passes
-through :func:`~tlsvigil.output.printable`. The catalogue's own sentences hold no Markdown
-character.
+Outside text is data (RNF-04, ADR-5): for GitHub every name, and every reason the catalogue has
+no sentence for (one read back from a state file), is a Markdown code span, whose fence is longer
+than any run of backticks inside, so GitHub renders no markup, link, mention or reference in it;
+for Telegram and e-mail, which are sent as plain text, they only pass through
+:func:`~tlsvigil.output.printable`. The catalogue's own sentences hold no Markdown character.
 
 The issue body, a comment and a Telegram message are cut at a whole line under their caps,
 measured in UTF-16 code units as GitHub and Telegram count them, and end saying how many entries
@@ -153,22 +153,24 @@ def _fit(
 # ---------------------------------------------------------------------------
 
 
-def _words(lang: Lang, key: str, fallback: str) -> str:
+def _words(lang: Lang, key: str, fallback: str, escape: Callable[[str], str]) -> str:
     """
-    Give the sentence of a key, or the raw value when the catalogue has none.
+    Give the sentence of a key, or the raw value escaped for the channel when there is none.
 
     A reason read back from a state file is any string; one TLSVigil never wrote must not stop
-    a delivery.
+    a delivery, nor reach an issue as Markdown.
 
     Args:
         lang (Lang): The language of the run.
         key (str): A key that may be in the catalogue.
         fallback (str): The value to show escaped instead.
+        escape (Callable[[str], str]): How the channel escapes outside text: :func:`code_span`
+            for GitHub, :func:`~tlsvigil.output.printable` for the others.
 
     Returns:
-        str: The sentence, or ``fallback`` after :func:`~tlsvigil.output.printable`.
+        str: The sentence, or ``fallback`` after ``escape``.
     """
-    return translate(lang, key) if key in MESSAGES else printable(fallback)
+    return translate(lang, key) if key in MESSAGES else escape(fallback)
 
 
 def _kind(finding: Finding) -> str:
@@ -184,7 +186,9 @@ def _kind(finding: Finding) -> str:
     return "certificate" if finding.key.startswith("certificate:") else "domain"
 
 
-def detail(finding: Finding, now: datetime, lang: Lang) -> str:
+def detail(
+    finding: Finding, now: datetime, lang: Lang, *, escape: Callable[[str], str] = printable
+) -> str:
     """
     Write what is wrong with an entry, as the text output of spec 004 does (RF-11).
 
@@ -192,10 +196,12 @@ def detail(finding: Finding, now: datetime, lang: Lang) -> str:
         finding (Finding): The finding.
         now (datetime): The moment the run started, aware: the days left count from it.
         lang (Lang): The language of the run.
+        escape (Callable[[str], str]): How the channel escapes a reason the catalogue has no
+            sentence for; :func:`code_span` for GitHub.
 
     Returns:
         str: The days left and the date, the reason of an invalid certificate, or the kind of
-            error; TLSVigil's own words, with no outside text.
+            error; TLSVigil's own words, or a reason it does not know after ``escape``.
     """
     kind = _kind(finding)
     reason = finding.reason or ""
@@ -206,28 +212,29 @@ def detail(finding: Finding, now: datetime, lang: Lang) -> str:
             days_left = max(0, days_left)
         return days_detail(lang, kind, days_left, finding.expires_at)
     if finding.status == "invalid":
-        words = _words(lang, f"reason.{kind}.{reason}", reason)
+        words = _words(lang, f"reason.{kind}.{reason}", reason, escape)
         return translate(lang, "line.certificate.invalid", reason=words)
-    words = _words(lang, f"error.{kind}.{reason}", reason)
+    words = _words(lang, f"error.{kind}.{reason}", reason, escape)
     return translate(lang, f"line.{kind}.error", kind=words)
 
 
-def _previous(finding: Finding, lang: Lang) -> str:
+def _previous(finding: Finding, lang: Lang, escape: Callable[[str], str]) -> str:
     """
     Write what an entry was before a change: its status, with its reason or kind of error.
 
     Args:
-        finding (Finding): The last finding the channel was told.
+        finding (Finding): The last finding the channel was told, read back from the state.
         lang (Lang): The language of the run.
+        escape (Callable[[str], str]): How the channel escapes outside text.
 
     Returns:
         str: Such as ``expiring`` or ``invalid: the certificate has expired``.
     """
-    status = _words(lang, f"notify.was.{finding.status}", finding.status)
+    status = _words(lang, f"notify.was.{finding.status}", finding.status, escape)
     if finding.reason is None:
         return status
     prefix = "reason" if finding.status == "invalid" else "error"
-    reason = _words(lang, f"{prefix}.{_kind(finding)}.{finding.reason}", finding.reason)
+    reason = _words(lang, f"{prefix}.{_kind(finding)}.{finding.reason}", finding.reason, escape)
     return f"{status}: {reason}"
 
 
@@ -266,52 +273,57 @@ def _more(lang: Lang, prefix: str = "") -> Callable[[int], str]:
 # ---------------------------------------------------------------------------
 
 
-def _event_line(event: Event, name: str, now: datetime, lang: Lang) -> str:
+def _event_line(event: Event, now: datetime, lang: Lang, escape: Callable[[str], str]) -> str:
     """
     Write one event (RF-05, RF-06).
 
     Args:
         event (Event): The event.
-        name (str): The name of the entry, already escaped for the channel.
         now (datetime): The moment the run started.
         lang (Lang): The language of the run.
+        escape (Callable[[str], str]): How the channel escapes the name and a reason it does
+            not know.
 
     Returns:
         str: Such as ``New: example.com:443, certificate expires in 9 days (2026-12-06)``.
     """
     key = f"event.{event.kind}"
+    name = escape(event.finding.name)
     if event.kind in (EventKind.NEW, EventKind.REMINDER):
-        return translate(lang, key, name=name, detail=detail(event.finding, now, lang))
+        found = detail(event.finding, now, lang, escape=escape)
+        return translate(lang, key, name=name, detail=found)
     if event.kind is EventKind.CHANGED:
         # A change always carries the finding told before it (alerts.plan).
         assert event.previous is not None
-        found = detail(event.finding, now, lang)
-        previous = _previous(event.previous, lang)
+        found = detail(event.finding, now, lang, escape=escape)
+        previous = _previous(event.previous, lang, escape)
         return translate(lang, key, name=name, detail=found, previous=previous)
     return translate(lang, key, name=name)
 
 
-def _view_line(finding: Finding, name: str, now: datetime, lang: Lang) -> str:
+def _view_line(finding: Finding, now: datetime, lang: Lang, escape: Callable[[str], str]) -> str:
     """
     Write one entry of the view: its status, its name and what is wrong.
 
     Args:
         finding (Finding): The finding.
-        name (str): The name of the entry, already escaped for the channel.
         now (datetime): The moment the run started.
         lang (Lang): The language of the run.
+        escape (Callable[[str], str]): How the channel escapes the name and a reason it does
+            not know.
 
     Returns:
         str: Such as ``EXPIRING example.com:443, certificate expires in 9 days (2026-12-06)``.
     """
-    status = _words(lang, f"status.{finding.status}", finding.status)
-    found = detail(finding, now, lang)
+    status = _words(lang, f"status.{finding.status}", finding.status, escape)
+    found = detail(finding, now, lang, escape=escape)
+    name = escape(finding.name)
     return translate(lang, "notify.item", status=status, name=name, detail=found)
 
 
 def _github_events(events: Sequence[Event], now: datetime, lang: Lang) -> list[str]:
     """
-    Write the events as list items for GitHub, each name as a code span.
+    Write the events as list items for GitHub, each name and unknown reason as a code span.
 
     Args:
         events (Sequence[Event]): The events.
@@ -321,9 +333,7 @@ def _github_events(events: Sequence[Event], now: datetime, lang: Lang) -> list[s
     Returns:
         list[str]: One Markdown list item per event.
     """
-    return [
-        _ITEM + _event_line(event, code_span(event.finding.name), now, lang) for event in events
-    ]
+    return [_ITEM + _event_line(event, now, lang, code_span) for event in events]
 
 
 def _plain_events(events: Sequence[Event], now: datetime, lang: Lang) -> list[str]:
@@ -339,7 +349,7 @@ def _plain_events(events: Sequence[Event], now: datetime, lang: Lang) -> list[st
         list[str]: One line per event, the names escaped by
             :func:`~tlsvigil.output.printable`.
     """
-    return [_event_line(event, printable(event.finding.name), now, lang) for event in events]
+    return [_event_line(event, now, lang, printable) for event in events]
 
 
 def _plain_view(view: Sequence[Finding], now: datetime, lang: Lang) -> list[str]:
@@ -356,7 +366,7 @@ def _plain_view(view: Sequence[Finding], now: datetime, lang: Lang) -> list[str]
     """
     if not view:
         return [translate(lang, "notify.none")]
-    return [_view_line(finding, printable(finding.name), now, lang) for finding in view]
+    return [_view_line(finding, now, lang, printable) for finding in view]
 
 
 # ---------------------------------------------------------------------------
@@ -389,11 +399,11 @@ def issue_body(view: Sequence[Finding], now: datetime, lang: Lang) -> str:
         lang (Lang): The language of the run.
 
     Returns:
-        str: Markdown that starts with :data:`MARKER`, one list item per entry with its name as
-            a code span, cut at :data:`GITHUB_CAP`.
+        str: Markdown that starts with :data:`MARKER`, one list item per entry with its name,
+            and a reason the catalogue does not know, as a code span, cut at :data:`GITHUB_CAP`.
     """
     head = [MARKER, translate(lang, "notify.intro"), ""]
-    items = [_ITEM + _view_line(finding, code_span(finding.name), now, lang) for finding in view]
+    items = [_ITEM + _view_line(finding, now, lang, code_span) for finding in view]
     if not items:
         head = [MARKER]
         items = [translate(lang, "notify.none")]

@@ -70,7 +70,7 @@ them is a configuration error.
 | `GITHUB_REPOSITORY` | `github` | `owner/name`; set by GitHub Actions |
 | `TLSVIGIL_TELEGRAM_TOKEN` | `telegram` | `<digits>:<letters, digits, _ and ->` |
 | `TLSVIGIL_TELEGRAM_CHAT_ID` | `telegram` | an integer, possibly negative, or `@name` |
-| `TLSVIGIL_SMTP_USERNAME`, `TLSVIGIL_SMTP_PASSWORD` | `smtp` | no control character |
+| `TLSVIGIL_SMTP_USERNAME`, `TLSVIGIL_SMTP_PASSWORD` | `smtp` | ASCII, no control character |
 | `TLSVIGIL_SMTP_FROM`, `TLSVIGIL_SMTP_TO` | `smtp` | one bare address; one or more, separated by commas |
 
 In CI they come from the secret store, never from a file in the repository. A local

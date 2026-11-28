@@ -16,12 +16,14 @@ import email.policy
 import io
 import socket
 import ssl
+import threading
 import time
 from collections.abc import Buffer, Callable, Iterator
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from email.utils import parsedate_to_datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -489,9 +491,11 @@ class _ScriptedDeadline:
     """
     A deadline whose time left is a script: the values given, then the deadline passed.
 
-    It stands for :class:`~tlsvigil.https.Deadline`, of which the session calls only
-    ``remaining``; it does not subclass it, since a frozen dataclass with slots cannot be
-    subclassed with a constructor of its own on every Python the project supports.
+    It stands for :class:`~tlsvigil.https.Deadline`, of which the session calls
+    ``remaining`` and the connection reads ``at``; it does not subclass it, since a frozen
+    dataclass with slots cannot be subclassed with a constructor of its own on every Python the
+    project supports. :func:`_script` stops the clock of :mod:`tlsvigil.https` at ``0``, so the
+    time left the connection counts from ``at`` is the value of the script itself.
 
     Attributes:
         given (list[float]): The values :meth:`remaining` returned, in order.
@@ -521,6 +525,33 @@ class _ScriptedDeadline:
             raise https.RequestError("timeout", "the request took longer than 5.0 s")
         self.given.append(self._values.pop(0))
         return self.given[-1]
+
+    @property
+    def at(self) -> float:
+        """
+        Give the moment of the deadline on the stopped clock: the next value of the script.
+
+        Returns:
+            float: The next value, or ``0``, a deadline that has passed, once they ran out.
+        """
+        return self.remaining() if self._values else 0.0
+
+
+def _script(monkeypatch: pytest.MonkeyPatch, values: list[float]) -> _ScriptedDeadline:
+    """
+    Give every session a scripted deadline, on a clock stopped at ``0``.
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): Undoes the replacements when the test ends.
+        values (list[float]): The time left at each look at the deadline, in order.
+
+    Returns:
+        _ScriptedDeadline: The deadline the session gets.
+    """
+    deadline = _ScriptedDeadline(values)
+    monkeypatch.setattr(https, "deadline_after", lambda timeout: deadline)
+    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    return deadline
 
 
 class _Chunks(io.RawIOBase):
@@ -609,20 +640,21 @@ def test_the_time_left_is_set_before_the_connection_and_each_line(
     security: str,
 ) -> None:
     server = smtp(security=security)
-    deadline = _ScriptedDeadline([5.0 - index / 100 for index in range(200)])
-    monkeypatch.setattr(https, "deadline_after", lambda timeout: deadline)
+    deadline = _script(monkeypatch, [5.0 - index / 100 for index in range(200)])
     timeouts: list[float | None] = []
     settimeout = socket.socket.settimeout
 
     def recording(sock: socket.socket, value: float | None) -> None:
         """
-        Record a socket timeout and set it.
+        Record a timeout of the client's socket, and set it.
 
         Args:
             sock (socket.socket): The socket.
             value (float | None): The timeout.
         """
-        timeouts.append(value)
+        # The server's sockets, in its own threads, set a timeout of their own.
+        if threading.current_thread() is threading.main_thread():
+            timeouts.append(value)
         settimeout(sock, value)
 
     monkeypatch.setattr(socket.socket, "settimeout", recording)
@@ -630,10 +662,11 @@ def test_the_time_left_is_set_before_the_connection_and_each_line(
     delivery, _ = _channel(server, client_context).deliver(NEW, BEFORE, NOW, Lang.EN)
 
     assert delivery.outcome is DeliveryOutcome.SENT
-    # The connection takes the first value and every read or write the next one: each value
-    # the deadline gave became a socket timeout, and no other value did.
+    # The first value is the timeout smtplib keeps and never uses; the connection takes the next
+    # two (before and after it connects) and every read or write the next one: each of those
+    # became a socket timeout of the client, and no other value did.
     assert len(deadline.given) > 10
-    assert set(timeouts) == set(deadline.given)
+    assert set(timeouts) == set(deadline.given[1:])
 
 
 @pytest.mark.parametrize("security", ["starttls", "tls"])
@@ -643,9 +676,10 @@ def test_a_deadline_that_passes_between_two_lines_ends_the_session(
     monkeypatch: pytest.MonkeyPatch,
     security: str,
 ) -> None:
-    # Time for the connection only: the deadline has passed when the greeting is read.
+    # Time for the session to start and connect (the timeout smtplib keeps, then a look before
+    # and after the connection): the deadline has passed when the greeting is read.
     server = smtp(security=security)
-    monkeypatch.setattr(https, "deadline_after", lambda timeout: _ScriptedDeadline([5.0]))
+    _script(monkeypatch, [5.0, 5.0, 5.0])
 
     delivery, state = _channel(server, client_context).deliver(NEW, BEFORE, NOW, Lang.EN)
 
@@ -772,7 +806,7 @@ def test_each_failure_to_connect_is_named_by_its_kind(
         """
         raise error
 
-    monkeypatch.setattr(socket, "create_connection", failing)
+    monkeypatch.setattr(https, "open_connection", failing)
     settings = SmtpSettings(
         SmtpServer("127.0.0.1", 25, SmtpSecurity.STARTTLS), USERNAME, PASSWORD, SENDER, RECIPIENTS
     )
@@ -783,6 +817,49 @@ def test_each_failure_to_connect_is_named_by_its_kind(
 
     assert delivery == Delivery(Channel.SMTP, DeliveryOutcome.FAILED, message)
     assert state == BEFORE
+
+
+@pytest.mark.parametrize("security", [SmtpSecurity.STARTTLS, SmtpSecurity.TLS])
+def test_the_addresses_of_the_server_share_the_deadline_of_the_session(
+    slow_addresses: list[float | None], client_context: ssl.SSLContext, security: SmtpSecurity
+) -> None:
+    # Three addresses: the first refuses after 1 s, the second uses all the time it is given, and
+    # the third is never tried, since none is left (smtplib alone gives each the whole 5 s).
+    settings = SmtpSettings(
+        SmtpServer("127.0.0.1", 587, security), USERNAME, PASSWORD, SENDER, RECIPIENTS
+    )
+
+    delivery, state = MailChannel(settings, timeout=5.0, context=client_context).deliver(
+        NEW, BEFORE, NOW, Lang.EN
+    )
+
+    assert delivery == Delivery(
+        Channel.SMTP,
+        DeliveryOutcome.FAILED,
+        "the SMTP server could not be reached: the server did not answer within the timeout "
+        "(timed out)",
+    )
+    assert slow_addresses == [5.0, 4.0]
+    assert state == BEFORE
+
+
+def test_an_auth_challenge_that_is_not_base64_fails_the_delivery_only(
+    smtp: Start, client_context: ssl.SSLContext
+) -> None:
+    # LOGIN sends the user name at once, then reads the password prompt as base64.
+    server = smtp(mechanisms=("LOGIN",), behaviour="garbled")
+
+    delivery, state = _channel(server, client_context).deliver(NEW, BEFORE, NOW, Lang.EN)
+
+    assert delivery == Delivery(
+        Channel.SMTP,
+        DeliveryOutcome.FAILED,
+        "the SMTP server sent a reply TLSVigil cannot read",
+    )
+    assert state == BEFORE
+    # The prompt was read: the user name went with AUTH, the password never did.
+    assert server.verbs[-1] == "AUTH"
+    assert _secrets_sent(server) == [_b64(USERNAME)]
 
 
 def test_a_session_failure_of_smtplib_names_the_session(
