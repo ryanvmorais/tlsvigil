@@ -34,11 +34,12 @@ from fake_apis import (
 from http_server import LocalHTTPServer
 from smtp_server import PASSWORD, USERNAME, LocalSMTPServer
 from tlsvigil import cli, environment
+from tlsvigil import notify as notify_module
 from tlsvigil.alerts import findings, plan
 from tlsvigil.cli import EXIT_ATTENTION, EXIT_DELIVERY, EXIT_INTERNAL, EXIT_OK, EXIT_USAGE, main
 from tlsvigil.config import load_config
 from tlsvigil.delivery import DeliveryOutcome
-from tlsvigil.environment import read_settings
+from tlsvigil.environment import ChannelSettings, read_settings
 from tlsvigil.i18n import Lang, translate
 from tlsvigil.messages import telegram_text
 from tlsvigil.notify import notify
@@ -145,7 +146,11 @@ class Harness:
         return self.directory / DEFAULT_STATE
 
     def configure(
-        self, channels: tuple[str, ...] | None = ALL_CHANNELS, *, lang: str | None = None
+        self,
+        channels: tuple[str, ...] | None = ALL_CHANNELS,
+        *,
+        lang: str | None = None,
+        timeout: float | None = None,
     ) -> Path:
         """
         Write ``tlsvigil.toml``: one host, and the channels given with the SMTP server.
@@ -154,11 +159,14 @@ class Harness:
             channels (tuple[str, ...] | None): The ``channels`` list; ``None`` writes no
                 ``[notifications]`` table at all.
             lang (str | None): The file's ``lang``, if any.
+            timeout (float | None): The file's ``timeout``, if any.
 
         Returns:
             Path: The file.
         """
         lines = [f'lang = "{lang}"'] if lang is not None else []
+        if timeout is not None:
+            lines.append(f"timeout = {timeout}")
         lines += ["[certificates]", 'hosts = ["example.com"]']
         if channels is not None:
             listed = ", ".join(f'"{channel}"' for channel in channels)
@@ -419,6 +427,56 @@ def test_an_error_is_held_on_its_first_run_and_told_on_the_second(harness: Harne
     }
 
 
+def test_the_channels_are_told_in_the_order_of_the_file(harness: Harness) -> None:
+    # Not the order the channels are built in (github, telegram, smtp).
+    harness.configure(("smtp", "telegram", "github"))
+
+    result = harness.check(WARNING, "--notify")
+
+    assert result.deliveries() == ["smtp: sent", "telegram: sent", "github: sent (issue #1)"]
+
+
+def test_a_channel_taken_off_the_list_loses_its_part_and_hears_again_when_back(
+    harness: Harness,
+) -> None:
+    harness.check(WARNING, "--notify")
+    harness.configure(("github",))
+
+    dropped = harness.check(WARNING, "--notify")
+    saved = json.loads(harness.state.read_text(encoding="utf-8"))
+    harness.configure()
+    back = harness.check(WARNING, "--notify")
+
+    assert dropped.deliveries() == ["github: nothing new (issue #1)"]
+    assert list(saved["channels"]) == ["github"]
+    assert back.deliveries() == ["github: nothing new (issue #1)", "telegram: sent", "smtp: sent"]
+    assert len(harness.telegram.messages) == 2
+    assert len(harness.smtp.messages) == 2
+
+
+def test_every_channel_gets_the_timeout_of_the_configuration(harness: Harness) -> None:
+    # Not the default of 10 s, so a channel built with the default is told apart.
+    harness.configure(timeout=4.5)
+    seen: dict[str, object] = {}
+
+    def spy(name: str) -> Callable[..., object]:
+        real = getattr(notify_module, name)
+
+        def build(*args: object, **kwargs: object) -> object:
+            seen[name] = kwargs["timeout"]
+            return real(*args, **kwargs)
+
+        return build
+
+    for name in ("GitHubChannel", "TelegramChannel", "MailChannel"):
+        harness.monkeypatch.setattr(notify_module, name, spy(name))
+
+    result = harness.check(WARNING, "--notify")
+
+    assert result.deliveries() == ["github: sent (issue #1)", "telegram: sent", "smtp: sent"]
+    assert seen == {"GitHubChannel": 4.5, "TelegramChannel": 4.5, "MailChannel": 4.5}
+
+
 def test_a_failed_channel_gives_exit_four_and_hears_it_on_the_next_run(harness: Harness) -> None:
     harness.telegram.refuse("token")
 
@@ -509,6 +567,42 @@ def test_a_state_file_that_cannot_be_written_is_a_warning_with_the_exit_code_unc
         f"The state file {missing} cannot be written; the next run may repeat a notification.\n"
     )
     assert not harness.state.exists()
+
+
+def test_the_path_of_the_state_file_is_shown_as_plain_text(harness: Harness) -> None:
+    # A directory named with a right-to-left override (a name every system accepts): the read
+    # refuses it and the move onto it fails, so both lines about the state file name it.
+    directory = harness.directory / f"state{chr(0x202E)}.json"
+    directory.mkdir()
+    shown = str(directory).replace(chr(0x202E), "\\u202e")
+
+    result = harness.check(WARNING, "--notify", "--state", str(directory))
+
+    assert result.code == EXIT_ATTENTION
+    assert result.err.splitlines() == [
+        translate(Lang.EN, "state.unreadable", path=shown),
+        translate(Lang.EN, "state.unwritable", path=shown),
+    ]
+
+
+def test_notify_refuses_a_configuration_without_a_notifications_table(tmp_path: Path) -> None:
+    path = tmp_path / "tlsvigil.toml"
+    path.write_text('[certificates]\nhosts = ["example.com"]\n', encoding="utf-8")
+    config = load_config(path)
+    warned: list[str] = []
+
+    with pytest.raises(ValueError, match=r"needs a configuration with a \[notifications\] table"):
+        notify(
+            WARNING,
+            config,
+            ChannelSettings(None, None, None),
+            tmp_path / DEFAULT_STATE,
+            lang=Lang.EN,
+            warn=warned.append,
+        )
+
+    assert warned == []
+    assert not (tmp_path / DEFAULT_STATE).exists()
 
 
 def test_state_chooses_the_file(harness: Harness) -> None:

@@ -14,7 +14,7 @@ import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import pytest
 
@@ -321,6 +321,61 @@ def test_a_file_one_byte_over_the_cap_is_refused_with_the_limit(tmp_path: Path) 
     assert notice.params["limit"] == "1024"
 
 
+class _Recorder:
+    """A file opened for reading that records, in ``sizes``, the size asked by every read."""
+
+    def __init__(self, file: BinaryIO) -> None:
+        """
+        Wrap an open file.
+
+        Args:
+            file (BinaryIO): The file.
+        """
+        self.file = file
+        self.sizes: list[int] = []
+
+    def __enter__(self) -> _Recorder:
+        """Give the recorder itself, as ``with path.open("rb") as file`` expects."""
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Close the real file."""
+        self.file.close()
+
+    def read(self, size: int = -1) -> bytes:
+        """
+        Record the size asked for, then read.
+
+        Args:
+            size (int): The most bytes to read; ``-1`` reads everything.
+
+        Returns:
+            bytes: What the file gave.
+        """
+        self.sizes.append(size)
+        return self.file.read(size)
+
+
+def test_a_large_file_is_read_only_up_to_one_byte_over_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _write(tmp_path, b" " * (3 * 1024 * 1024))
+    opened: list[_Recorder] = []
+    real = Path.open
+
+    def recording(self: Path, *args: Any, **kwargs: Any) -> _Recorder:
+        recorder = _Recorder(real(self, *args, **kwargs))
+        opened.append(recorder)
+        return recorder
+
+    monkeypatch.setattr(Path, "open", recording)
+
+    _refused(path, "state.too_large")
+
+    # 1 MiB and one byte, written here: the cap of the design, not the constant.
+    assert [recorder.sizes for recorder in opened] == [[1024 * 1024 + 1]]
+
+
 def test_a_file_at_the_cap_is_read(tmp_path: Path) -> None:
     """Control for the test above: the cap itself is allowed."""
     data = json.dumps(DOCUMENT).encode()
@@ -389,6 +444,8 @@ MALFORMED: dict[str, Mutation] = {
     "expiring bad date": lambda d: _expiring(d).update(expires_at="tomorrow"),
     "expiring date a number": lambda d: _expiring(d).update(expires_at=20261220),
     "reminder not a day": lambda d: _expiring(d).update(reminder=5),
+    "reminder between 3 and 1": lambda d: _expiring(d).update(reminder=2),
+    "reminder below past due": lambda d: _expiring(d).update(reminder=-2),
     "reminder true": lambda d: _expiring(d).update(reminder=True),
     "reminder text": lambda d: _expiring(d).update(reminder="14"),
     "invalid without a reason": lambda d: _invalid(d).update(reason=None),
@@ -396,6 +453,9 @@ MALFORMED: dict[str, Mutation] = {
     "invalid reason a number": lambda d: _invalid(d).update(reason=3),
     "invalid with a date": lambda d: _invalid(d).update(expires_at="2026-12-20T00:00:00+00:00"),
     "invalid with a reminder": lambda d: _invalid(d).update(reminder=14),
+    # On the `invalid` finding, which has no date: only the list of statuses refuses these.
+    "status ok without a date": lambda d: _invalid(d).update(status="ok"),
+    "status unknown without a date": lambda d: _invalid(d).update(status="unknown"),
 }
 
 
@@ -419,19 +479,16 @@ def test_every_mutation_reads_when_undone(tmp_path: Path) -> None:
     assert load_state(_dump(tmp_path, copy.deepcopy(DOCUMENT)))[1] is None
 
 
-@pytest.mark.parametrize(
-    ("place", "value"),
-    [("reminder", None), ("reminder", PAST_DUE), ("reminder", 0)],
-    ids=["no reminder", "past due", "day 0"],
-)
-def test_every_reminder_day_and_none_read(tmp_path: Path, place: str, value: object) -> None:
+# Written here, not imported: a day dropped from the list of `state.py` must fail one case.
+@pytest.mark.parametrize("reminder", [14, 7, 3, 1, 0, -1, None])
+def test_every_reminder_day_and_none_read(tmp_path: Path, reminder: int | None) -> None:
     document = copy.deepcopy(DOCUMENT)
-    _expiring(document)[place] = value
+    _expiring(document)["reminder"] = reminder
 
     state, notice = load_state(_dump(tmp_path, document))
 
     assert notice is None
-    assert state.channels[Channel.GITHUB].told["domain:example.com.br"].reminder == value
+    assert state.channels[Channel.GITHUB].told["domain:example.com.br"].reminder == reminder
 
 
 def test_a_github_part_with_nulls_reads(tmp_path: Path) -> None:
@@ -485,23 +542,49 @@ def test_a_failed_move_leaves_the_old_file_whole_and_no_temporary(
     assert [entry.name for entry in tmp_path.iterdir()] == [DEFAULT_STATE]
 
 
+@pytest.mark.parametrize(
+    "error",
+    [OSError(5, "Input/output error"), KeyboardInterrupt()],
+    ids=["device error", "interrupted"],
+)
 def test_a_failed_write_leaves_the_old_file_whole_and_no_temporary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: BaseException
 ) -> None:
     path = tmp_path / DEFAULT_STATE
     save_state(path, STATE)
     before = path.read_bytes()
 
     def refuse(descriptor: int) -> None:
-        raise OSError(5, "Input/output error")
+        raise error
 
     monkeypatch.setattr(os, "fsync", refuse)
 
-    with pytest.raises(OSError, match="Input/output"):
+    with pytest.raises(type(error)) as raised:
         save_state(path, EMPTY_STATE)
 
+    assert raised.value is error
     assert path.read_bytes() == before
     assert [entry.name for entry in tmp_path.iterdir()] == [DEFAULT_STATE]
+
+
+def test_the_bytes_are_on_disk_when_the_file_is_synced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / DEFAULT_STATE
+    sizes: list[int] = []
+    real = os.fsync
+
+    def record(descriptor: int) -> None:
+        # Bytes still in the buffer of the file object would not be on disk after the sync.
+        sizes.append(os.fstat(descriptor).st_size)
+        real(descriptor)
+
+    monkeypatch.setattr(os, "fsync", record)
+
+    save_state(path, STATE)
+
+    assert sizes == [path.stat().st_size]
+    assert sizes[0] > 0
 
 
 def test_the_temporary_file_is_in_the_same_directory(

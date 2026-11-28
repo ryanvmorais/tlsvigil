@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import UTC, timedelta, timezone
 
 import pytest
 
@@ -111,8 +111,8 @@ def test_an_expiring_certificate_is_a_finding_with_its_date_and_reminder() -> No
     assert runs == {}
 
 
-def test_an_invalid_certificate_is_a_finding_with_its_reason_as_text() -> None:
-    answers, runs = findings(report(invalid("example.com")), {})
+def test_an_invalid_certificate_is_a_finding_with_its_reason_and_resets_the_error_count() -> None:
+    answers, runs = findings(report(invalid("example.com")), {CERT_KEY: 2})
 
     assert answers == {CERT_KEY: Finding(CERT_KEY, "example.com:443", "invalid", "expired")}
     # The answer is a `Finding | Mark` union; the line above shows it is a Finding.
@@ -240,6 +240,38 @@ def test_a_domain_past_its_date_reaches_past_due(
     finding = answers[DOMAIN_KEY]
     assert isinstance(finding, Finding)
     assert finding.reminder == reminder
+
+
+@pytest.mark.parametrize(
+    ("item", "key"),
+    [
+        (verified(days_left=4, warn_days=5), CERT_KEY),
+        (dated(days_left=4, warn_days=5), DOMAIN_KEY),
+    ],
+    ids=["certificate", "domain"],
+)
+def test_the_threshold_of_the_entry_decides_its_reminder(item: Item, key: str) -> None:
+    # 4 days left reach the day 7 under a threshold of 30, and no day under a threshold of 5.
+    answers, _ = findings(report(item), {})
+
+    finding = answers[key]
+    assert isinstance(finding, Finding)
+    assert (finding.status, finding.reminder) == ("expiring", None)
+
+
+def test_a_date_in_another_offset_is_kept_in_utc() -> None:
+    item = dated(days_left=7)
+    assert item.result.expiration is not None
+    local = item.result.expiration.astimezone(timezone(timedelta(hours=-3)))
+    odd = DomainItem(item.entry, dataclasses.replace(item.result, expiration=local), item.status)
+
+    answers, _ = findings(report(odd), {})
+
+    finding = answers[DOMAIN_KEY]
+    assert isinstance(finding, Finding)
+    assert finding.expires_at == local
+    assert finding.expires_at is not None
+    assert finding.expires_at.tzinfo is UTC
 
 
 def test_a_threshold_of_0_never_warns_a_certificate_and_warns_a_domain_only_past_its_date() -> None:
@@ -532,7 +564,16 @@ def test_findings_refuses_an_expiring_result_without_its_date() -> None:
     undated_result = dataclasses.replace(item.result, not_after=None)
     odd = CertificateItem(item.entry, undated_result, item.status)
 
-    with pytest.raises(ValueError, match="carry its date"):
+    with pytest.raises(ValueError, match=r"carry its date: certificate:example\.com:443$"):
+        findings(report(odd), {})
+
+
+def test_findings_refuses_an_expiring_domain_without_its_date() -> None:
+    item = dated(days_left=3)
+    undated_result = dataclasses.replace(item.result, expiration=None)
+    odd = DomainItem(item.entry, undated_result, item.status)
+
+    with pytest.raises(ValueError, match=r"carry its date: domain:example\.com$"):
         findings(report(odd), {})
 
 
