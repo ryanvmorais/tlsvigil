@@ -389,6 +389,17 @@ runner reports as `untrusted` can verify on a Windows machine that has the inter
    now binds `::1` on the same port when the machine has IPv6, accepting on both through
    `selectors`; when that bind fails, the tests still pass, only slower. `host` stays
    `127.0.0.1`, and the counter counts the connections of both addresses.
+8. **ADR-6: one deadline bounds the connection and the handshake together.** With
+   `create_connection`, each address of the name got the whole timeout again, so a name with many
+   addresses that never answer held one check for a timeout per address, and the handshake got a
+   fresh timeout after the connection. The check now sets one deadline (`https.deadline_after`)
+   and connects through `https.open_connection`, which tries the addresses in the resolver's
+   order, as `create_connection` does, but gives each only the time left, and returns the socket
+   with the time left as its timeout; the handshake runs under it, and `ssl` bounds a handshake
+   as a whole by the socket's timeout. Name resolution still keeps the system resolver's own
+   timeout. The tests resolve a name to three addresses that fail slowly on a fake clock
+   (`slow_addresses` in `conftest.py`) and record the timeout the handshake runs under; the
+   failures of deviation 6 are injected at `socket.socket.connect`.
 
 ## Implementation notes
 

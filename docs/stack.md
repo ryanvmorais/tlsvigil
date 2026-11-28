@@ -121,7 +121,9 @@ handshake that fails verification (expired, wrong name, untrusted chain) is itse
 with its reason taken from the OpenSSL verification code. The context starts from the defaults and
 pins three settings (TLS 1.2 or newer, no `VERIFY_X509_STRICT` or `VERIFY_X509_PARTIAL_CHAIN`, the
 host matched against the subject alternative names only), because Python 3.13 changed the
-defaults and the verdict must be the same on every supported version.
+defaults and the verdict must be the same on every supported version. One deadline covers the
+connection to every address of the name and the handshake: each address gets only the time left,
+as `https.open_connection` gives it.
 
 **Why this:** against `pyOpenSSL`, `cryptography` or shelling out to `openssl s_client`, the `ssl`
 module needs no dependency, is already linked to the platform's OpenSSL, and verifies by default.
@@ -143,7 +145,8 @@ The domain check (`rdap.py`) asks the registry's RDAP server (JSON over HTTPS) f
 each top-level domain to its RDAP base URL; one `RdapClient` fetches it on the first domain of a
 run and reuses it for the others. Each request is one `http.client.HTTPSConnection`, HTTPS only,
 verified with the same context as the certificate check, under one deadline for the whole
-request, with a cap on the size of the answer (2 MiB for the bootstrap, 512 KiB for a domain) and
+request (every address tried, the handshake, and each read of the socket, the headers included),
+with a cap on the size of the answer (2 MiB for the bootstrap, 512 KiB for a domain) and
 no compression. A redirect is followed only on the same scheme, host and port, three times at
 most. The exchange itself lives in `https.py` (spec `005`, ADR-1): one `request()` that sends one
 request, reads the body of any status within the cap and the deadline, and follows no redirect;
