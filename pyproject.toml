@@ -31,7 +31,7 @@ keywords = [
     "github-actions",
 ]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Intended Audience :: System Administrators",
@@ -163,8 +163,9 @@ strict = true
 # `strict` leaves these out; the house set catches real bugs with little noise.
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool", "possibly-undefined"]
-# The tests and the Claude Code hooks are typed too: they are small enough to keep that cheap.
-files = ["src", "tests", ".claude/hooks"]
+# The tests, the scripts and the Claude Code hooks are typed too: they are small enough to keep
+# that cheap.
+files = ["src", "tests", "scripts", ".claude/hooks"]
 
 # --- Coverage (pytest-cov) -------------------------------------------------
 # Not part of the default `pytest` run: `uv run pytest --cov` measures it.

@@ -97,11 +97,15 @@ leaves out on purpose.
 ### PyPI distribution
 
 **Planned.** The release is a pure-Python wheel and an sdist, installed with `pipx install tlsvigil`
-or `uv tool install tlsvigil`; the CI `package` job already builds them and runs `twine check
---strict` so the README renders on PyPI.
+or `uv tool install tlsvigil`. `.github/workflows/release.yml` publishes them from a GitHub Release
+through PyPI Trusted Publishing, with a dry run on TestPyPI started by hand (`docs/releasing.md`).
+The CI `package` job and the release build run `scripts/check-package.py` (the sdist, the wheel and
+the README PyPI shows) and `twine check --strict` on the same build.
 
 **Why this:** the audience installs a command-line tool, and PyPI is where `pipx` looks. A container
-image would add a release surface for no gain.
+image would add a release surface for no gain. Trusted Publishing leaves no upload token to store
+or leak: PyPI trusts a short-lived OpenID Connect token that names this repository, the workflow and
+its environment.
 
 **Learn:** what a wheel and an sdist contain, `pipx` against `uv tool`, and PyPI trusted publishing
 (OIDC), which publishes from a workflow with no stored token.
