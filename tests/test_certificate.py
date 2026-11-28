@@ -17,6 +17,7 @@ import ssl
 import warnings
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -25,6 +26,7 @@ import trustme
 from certs import PemLeaf, leaf_without_aki, self_signed_leaf
 from network_guard import NetworkGuard
 from tls_server import LocalServer
+from tlsvigil import https
 from tlsvigil.certificate import (
     CertificateResult,
     ErrorKind,
@@ -504,6 +506,51 @@ def test_a_server_that_never_answers_the_handshake_times_out(
     _assert_error(result, ErrorKind.TIMEOUT)
 
 
+def test_the_addresses_of_a_name_share_the_timeout(
+    slow_addresses: list[float | None], client_context: ssl.SSLContext
+) -> None:
+    # Three addresses: the first refuses after 1 s, the second uses all the time it is given, and
+    # the third is never tried, since none is left.
+    result = check_certificate("127.0.0.1", 8443, timeout=5, now=_now(), context=client_context)
+
+    _assert_error(result, ErrorKind.TIMEOUT)
+    assert slow_addresses == [5.0, 4.0]
+
+
+def test_the_handshake_gets_only_the_time_the_connection_left(
+    monkeypatch: pytest.MonkeyPatch, ca: trustme.CA, serve: Serve, client_context: ssl.SSLContext
+) -> None:
+    # On the clock of the deadline, the connection takes 4 of the 5 seconds, so the handshake runs
+    # under the 1 s left, not under a fresh timeout.
+    server = serve(_leaf(ca, _now(), valid_for=timedelta(days=30)))
+    clock = [0.0]
+    handshakes: list[float | None] = []
+    real_connect = socket.socket.connect
+    real_wrap = ssl.SSLContext.wrap_socket
+
+    def slow_connect(self: socket.socket, address: Any) -> None:
+        """Spend 4 s on the clock, then connect."""
+        clock[0] += 4.0
+        real_connect(self, address)
+
+    def wrap(self: ssl.SSLContext, sock: socket.socket, **kwargs: Any) -> ssl.SSLSocket:
+        """Record the timeout the client's handshake runs under, then run it."""
+        if not kwargs.get("server_side"):  # the local server wraps its side too
+            handshakes.append(sock.gettimeout())
+        return real_wrap(self, sock, **kwargs)
+
+    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(socket.socket, "connect", slow_connect)
+    monkeypatch.setattr(ssl.SSLContext, "wrap_socket", wrap)
+
+    result = check_certificate(
+        "localhost", server.port, timeout=5, now=_now(), context=client_context
+    )
+
+    assert result.outcome is Outcome.VERIFIED, result.message
+    assert handshakes == [1.0]
+
+
 def test_a_port_without_tls_is_a_tls_error(client_context: ssl.SSLContext) -> None:
     with LocalServer("plain") as server:
         result = check_certificate("127.0.0.1", server.port, now=_now(), context=client_context)
@@ -544,11 +591,11 @@ def test_a_connection_that_fails_before_the_handshake_is_an_error(
     kind: ErrorKind,
 ) -> None:
     # Loopback never times out on connect nor is unreachable, so the failure is injected.
-    def fail(*args: object, **kwargs: object) -> socket.socket:
+    def fail(self: socket.socket, address: object) -> None:
         """Fail the way the connection would."""
         raise failure
 
-    monkeypatch.setattr(socket, "create_connection", fail)
+    monkeypatch.setattr(socket.socket, "connect", fail)
 
     result = check_certificate("127.0.0.1", 443, now=_now(), context=client_context)
 

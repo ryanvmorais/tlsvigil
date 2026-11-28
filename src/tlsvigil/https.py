@@ -3,9 +3,12 @@ One bounded HTTPS exchange, shared by the RDAP client and the notification chann
 
 :func:`request` sends one request over one connection and reads the whole answer within a cap on
 its size and a deadline over the whole exchange, as the RDAP client of spec 003 did on its own
-(ADR-3 and ADR-4 there). It returns any status, a redirect included, and never follows one: what
-to do with a status is the caller's policy (spec 005, ADR-1). Every failure to connect, to hand
-shake or to read becomes a :class:`RequestError` with one of a few kinds.
+(ADR-3 and ADR-4 there): the connection to every address tried, the handshake and every read of
+the socket, the status line and the headers included, share the deadline. It returns any status,
+a redirect included, and never follows one: what to do with a status is the caller's policy (spec
+005, ADR-1). Every failure to connect, to hand shake or to read becomes a :class:`RequestError`
+with one of a few kinds. :func:`open_connection` is that connection on its own, which the
+certificate check uses too.
 
 No proxy variable is read, because :mod:`http.client` looks at none (spec 003, ADR-2).
 """
@@ -13,12 +16,13 @@ No proxy variable is read, because :mod:`http.client` looks at none (spec 003, A
 from __future__ import annotations
 
 import http.client
+import io
 import socket
 import ssl
 import time
-from collections.abc import Mapping
+from collections.abc import Buffer, Mapping
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Any, Final, Literal
 from urllib.parse import urlsplit
 
 __all__ = [
@@ -27,6 +31,7 @@ __all__ = [
     "RequestErrorKind",
     "Response",
     "deadline_after",
+    "open_connection",
     "request",
 ]
 
@@ -135,7 +140,7 @@ def deadline_after(timeout: float) -> Deadline:
 
 
 # ---------------------------------------------------------------------------
-# The exchange
+# Helpers of the exchange
 # ---------------------------------------------------------------------------
 
 
@@ -181,18 +186,208 @@ def _request_target(url: str) -> str:
     return f"{target}?{parts.query}" if parts.query else target
 
 
-def _read_body(
-    response: http.client.HTTPResponse, sock: socket.socket, cap: int, deadline: Deadline
-) -> bytes:
+# ---------------------------------------------------------------------------
+# The connection and its reads, under the deadline
+# ---------------------------------------------------------------------------
+
+
+def open_connection(host: str, port: int, deadline: Deadline) -> socket.socket:
     """
-    Read a body in chunks, within the cap and the deadline (spec 003, ADR-3 and ADR-4).
+    Connect to the first address of ``host`` that accepts, every attempt within one deadline.
+
+    The addresses are tried in the order the resolver gives them, as
+    :func:`socket.create_connection` does, but each attempt gets only the time left, so a name
+    with many addresses that never answer cannot stretch the connection to one timeout per address
+    (spec 002, deviation 8). Name resolution keeps the system resolver's own timeout.
+
+    Args:
+        host (str): A DNS name or an IP address.
+        port (int): The TCP port.
+        deadline (Deadline): The moment the connection, and what follows it, must have ended by.
+
+    Returns:
+        socket.socket: The connected socket, its timeout set to the time left.
+
+    Raises:
+        TimeoutError: When the deadline passes before an address accepts.
+        OSError: The error of the last address tried, or :class:`socket.gaierror` from the
+            resolver.
+    """
+    # Raised when every address was tried before the deadline: the last one's error says why.
+    last_error = OSError("the name resolves to no address")
+    for family, kind, proto, _, address in socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM):
+        left = _time_left(deadline)
+        if left <= 0:
+            raise TimeoutError("timed out")
+        sock: socket.socket | None = None
+        try:
+            sock = socket.socket(family, kind, proto)
+            sock.settimeout(left)
+            sock.connect(address)
+        except OSError as exc:
+            if sock is not None:
+                sock.close()
+            last_error = exc
+            continue
+        left = _time_left(deadline)
+        if left <= 0:
+            sock.close()
+            raise TimeoutError("timed out")
+        sock.settimeout(left)
+        return sock
+    raise last_error
+
+
+def _time_left(deadline: Deadline) -> float:
+    """
+    Give the seconds left before ``deadline``, without failing once it has passed.
+
+    Args:
+        deadline (Deadline): The deadline.
+
+    Returns:
+        float: The seconds left; ``0`` or less once the deadline has passed.
+    """
+    return deadline.at - time.monotonic()
+
+
+class _DeadlineReader(io.RawIOBase):
+    """
+    The socket of an answer, read with the time left set before each read (spec 003, ADR-3).
+
+    :mod:`http.client` reads the status line, the headers, any number of interim answers and the
+    body through one file. A byte now and then resets a socket timeout, so the time left is set
+    before every read of the socket under it, and the deadline bounds the sum.
+    """
+
+    def __init__(self, sock: socket.socket, deadline: Deadline) -> None:
+        """
+        Keep the socket and the deadline.
+
+        Args:
+            sock (socket.socket): The connected socket of the answer.
+            deadline (Deadline): The deadline of the request.
+        """
+        super().__init__()
+        self._sock = sock
+        # A file of the socket's own, so the socket stays open until the answer closes it, as
+        # with the file http.client makes; the connection closes its side after the headers.
+        self._raw = sock.makefile("rb", buffering=0)
+        self._deadline = deadline
+
+    def readable(self) -> bool:
+        """
+        Say that the reader can be read.
+
+        Returns:
+            bool: Always ``True``.
+        """
+        return True
+
+    def readinto(self, buffer: Buffer) -> int | None:
+        """
+        Read into ``buffer`` once, with the time left as the timeout of the socket.
+
+        Args:
+            buffer (Buffer): Where the bytes go.
+
+        Returns:
+            int | None: The number of bytes read, ``0`` at the end of the answer.
+
+        Raises:
+            RequestError: ``timeout``, once the deadline has passed.
+        """
+        self._sock.settimeout(self._deadline.remaining())
+        return self._raw.readinto(buffer)
+
+    def close(self) -> None:
+        """Close the file of the socket, which closes the socket once the connection has too."""
+        self._raw.close()  # a second close does nothing
+        super().close()
+
+
+def _bounded_response(deadline: Deadline) -> type[http.client.HTTPResponse]:
+    """
+    Give an answer class that reads its socket through a :class:`_DeadlineReader`.
+
+    Args:
+        deadline (Deadline): The deadline of the request.
+
+    Returns:
+        type[http.client.HTTPResponse]: The class :mod:`http.client` builds the answer with.
+    """
+
+    class _BoundedResponse(http.client.HTTPResponse):
+        """An answer whose every read of the socket gets only the time left."""
+
+        def __init__(self, sock: socket.socket, *args: Any, **kwargs: Any) -> None:
+            """
+            Build the answer, then read it through the deadline.
+
+            Args:
+                sock (socket.socket): The connected socket.
+                *args (Any): The arguments of :class:`http.client.HTTPResponse`.
+                **kwargs (Any): Its keyword arguments.
+            """
+            super().__init__(sock, *args, **kwargs)
+            self.fp.close()  # the file http.client made, unread
+            self.fp = io.BufferedReader(_DeadlineReader(sock, deadline))
+
+    return _BoundedResponse
+
+
+class _Connection(http.client.HTTPSConnection):
+    """An HTTPS connection whose connection, handshake and every read share one deadline."""
+
+    def __init__(
+        self, host: str, port: int, *, deadline: Deadline, context: ssl.SSLContext
+    ) -> None:
+        """
+        Prepare the connection; nothing is sent until the request.
+
+        Args:
+            host (str): The host of the URL.
+            port (int): The port of the URL.
+            deadline (Deadline): The deadline of the request.
+            context (ssl.SSLContext): The client context.
+        """
+        super().__init__(host, port, timeout=deadline.remaining(), context=context)
+        self._deadline = deadline
+        self._tls_context = context
+        self.response_class = _bounded_response(deadline)
+
+    def connect(self) -> None:
+        """
+        Connect within the deadline, then hand shake under the time left (ADR-3).
+
+        Raises:
+            RequestError: ``timeout``, when the deadline has passed before the connection.
+            OSError: From the connection or the handshake; :func:`request` maps it.
+        """
+        self._deadline.remaining()  # a deadline already passed connects nowhere
+        sock = open_connection(self.host, self.port, self._deadline)
+        try:
+            # The handshake runs inside wrap_socket, bounded as a whole by the socket's timeout.
+            tls = self._tls_context.wrap_socket(sock, server_hostname=self.host)
+        except BaseException:
+            sock.close()
+            raise
+        self.sock = tls
+        tls.settimeout(self._deadline.remaining())
+
+
+# ---------------------------------------------------------------------------
+# The request
+# ---------------------------------------------------------------------------
+
+
+def _read_body(response: http.client.HTTPResponse, cap: int) -> bytes:
+    """
+    Read a body in chunks, within the cap (spec 003, ADR-4); the reader bounds the time (ADR-3).
 
     Args:
         response (http.client.HTTPResponse): The answer, its headers read.
-        sock (socket.socket): The socket under the answer; its timeout is set to the time left
-            before each read.
         cap (int): The largest body accepted, in bytes.
-        deadline (Deadline): The deadline of the request.
 
     Returns:
         bytes: The whole body.
@@ -204,11 +399,8 @@ def _read_body(
     total = 0
     # The answer closes itself, and the socket with it, at the end of the body: at its
     # Content-Length, its last chunk, or the close of the connection. An empty read always ends
-    # it, and the deadline bounds the loop in any case. Never `settimeout` after the end: the
-    # socket is closed by then.
+    # it, and the deadline bounds the loop in any case.
     while not response.isclosed():
-        # A byte now and then resets a socket timeout; the deadline bounds the sum (ADR-3).
-        sock.settimeout(deadline.remaining())
         chunk = response.read1(_READ_SIZE)
         total += len(chunk)
         if total > cap:
@@ -250,16 +442,9 @@ def _exchange(
     """
     parts = urlsplit(url)
     port = _HTTPS_PORT if parts.port is None else parts.port  # not `or`: port 0 is not 443
-    connection = http.client.HTTPSConnection(
-        parts.hostname or "", port, timeout=deadline.remaining(), context=context
-    )
+    connection = _Connection(parts.hostname or "", port, deadline=deadline, context=context)
     try:
         connection.request(method, _request_target(url), body=body, headers=dict(headers))
-        # Kept, because http.client hands the socket to the answer and forgets it.
-        sock = connection.sock
-        if sock is None:  # pragma: no cover - request() always leaves a connected socket
-            raise http.client.NotConnected("no connection after the request")
-        sock.settimeout(deadline.remaining())
         with connection.getresponse() as response:
             # Refused before the body is read (ADR-4).
             if response.length is not None and response.length > cap:
@@ -267,7 +452,7 @@ def _exchange(
             received: dict[str, str] = {}
             for name, value in response.getheaders():
                 received.setdefault(name.lower(), value)
-            return Response(response.status, received, _read_body(response, sock, cap, deadline))
+            return Response(response.status, received, _read_body(response, cap))
     finally:
         connection.close()
 

@@ -10,7 +10,6 @@ own (RNF-02, RNF-05).
 
 from __future__ import annotations
 
-import itertools
 import json
 import socket
 import ssl
@@ -18,7 +17,7 @@ import threading
 import time
 from collections.abc import Callable
 from types import SimpleNamespace
-from typing import Final
+from typing import Any, Final
 
 import pytest
 
@@ -235,6 +234,10 @@ def test_a_request_body_and_its_headers_arrive_as_sent(
         pytest.param(Route.silent(), id="silent"),
         # One byte every 50 ms resets a socket timeout of 0.3 s forever; only the deadline ends it.
         pytest.param(Route.drip(0.05), id="drip"),
+        # The same, in a header: http.client reads the headers in one call, read after read.
+        pytest.param(Route.drip_head(0.05), id="drip head"),
+        # Complete interim answers, which http.client skips one after another before 3.15.
+        pytest.param(Route.interim(0.05), id="interim"),
     ],
 )
 def test_a_server_slower_than_the_deadline_is_a_timeout(
@@ -285,21 +288,97 @@ def test_a_server_that_never_answers_the_handshake_is_a_timeout(
     assert error.kind == "timeout"
 
 
-def test_each_step_of_the_exchange_gets_only_the_time_left(
+def test_the_addresses_of_a_name_share_the_deadline(
+    slow_addresses: list[float | None], client_context: ssl.SSLContext
+) -> None:
+    # Three addresses: the first refuses after 1 s, the second uses all the time it is given, and
+    # the third is never tried, since none is left.
+    with pytest.raises(RequestError) as caught:
+        request(
+            "GET",
+            "https://127.0.0.1:8443/",
+            cap=CAP,
+            deadline=deadline_after(5),
+            context=client_context,
+        )
+
+    assert caught.value.kind == "timeout"
+    assert slow_addresses == [5.0, 4.0]
+
+
+def test_a_connection_that_takes_the_whole_deadline_sends_nothing(
     monkeypatch: pytest.MonkeyPatch, https_server: LocalHTTPServer, client_context: ssl.SSLContext
 ) -> None:
-    # The clock of the exchange only: the deadline is set at 0, the connection is opened at 1, the
-    # status line read at 2, and the first read of the body would start at 6, past 5 seconds.
+    # The connection succeeds, but only once the 5 seconds of the deadline are spent.
     https_server.routes["/"] = Route(200, b"ok")
-    ticks = itertools.chain([0.0, 1.0, 2.0], itertools.repeat(6.0))
-    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    clock = [0.0]
+    slow = [True]
+    real_connect = socket.socket.connect
+
+    def slow_connect(self: socket.socket, address: Any) -> None:
+        """Connect, then, while ``slow``, spend the whole deadline on the clock."""
+        real_connect(self, address)
+        if slow[0]:
+            clock[0] = 5.0
+
+    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(socket.socket, "connect", slow_connect)
+
+    with pytest.raises(RequestError) as caught:
+        send(https_server, client_context, timeout=5)
+
+    assert caught.value.kind == "timeout"
+    assert caught.value.message == "timed out"
+    assert https_server.requests == []
+    # Positive control: the same request, with a connection that spends nothing, reaches the server.
+    slow[0], clock[0] = False, 0.0
+    assert send(https_server, client_context).status == 200
+    assert len(https_server.requests) == 1
+
+
+def test_an_address_the_machine_cannot_open_a_socket_for_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    # As create_connection does: a first address whose socket cannot be made (here a protocol no
+    # system has; in practice, IPv6 on a machine without it) gives way to the next one.
+    https_server.routes["/"] = Route(200, b"ok")
+    address = (https_server.host, https_server.port)
+    unusable = (socket.AF_INET, socket.SOCK_STREAM, 9999, "", address)
+    usable = (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", address)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: [unusable, usable])
+
+    response = send(https_server, client_context)
+
+    assert response.status == 200
+    with pytest.raises(OSError):  # positive control: that first socket really cannot be made
+        socket.socket(*unusable[:3])
+
+
+def test_the_status_line_gets_only_the_time_left_once_the_request_is_sent(
+    monkeypatch: pytest.MonkeyPatch, https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    # The clock of the exchange only: it stands at 0 until the request is sent, then jumps to 6,
+    # past the 5 seconds, before the first read of the status line.
+    https_server.routes["/"] = Route(200, b"ok")
+    clock = [0.0]
+    sent: list[bytes] = []
+    real_sendall = ssl.SSLSocket.sendall
+
+    def send_then_wait(self: ssl.SSLSocket, data: Any, flags: int = 0) -> None:
+        """Send, then move the clock past the deadline."""
+        real_sendall(self, data, flags)
+        sent.append(bytes(data))
+        clock[0] = 6.0
+
+    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(ssl.SSLSocket, "sendall", send_then_wait)
 
     with pytest.raises(RequestError) as caught:
         send(https_server, client_context, timeout=5)
 
     assert caught.value.kind == "timeout"
     assert caught.value.message == "the request took longer than 5 s"
-    assert len(https_server.requests) == 1  # sent; only its body was not read
+    assert b"".join(sent).startswith(b"GET / HTTP/1.1\r\n")  # sent; only its answer was not read
 
 
 def test_a_deadline_runs_from_the_moment_it_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -390,12 +469,12 @@ def _record_connect(monkeypatch: pytest.MonkeyPatch, failure: OSError) -> list[o
     """
     addresses: list[object] = []
 
-    def connect(address: object, *args: object, **kwargs: object) -> socket.socket:
+    def connect(self: socket.socket, address: object) -> None:
         """Record the address, then fail the way the connection would."""
         addresses.append(address)
         raise failure
 
-    monkeypatch.setattr(socket, "create_connection", connect)
+    monkeypatch.setattr(socket.socket, "connect", connect)
     return addresses
 
 
