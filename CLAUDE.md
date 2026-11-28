@@ -11,13 +11,14 @@ verified TLS handshake; the domain expiry comes from RDAP, through the IANA boot
 channel is one GitHub issue in the user's own repository, opened, updated and closed through the
 workflow's `GITHUB_TOKEN`; Telegram and SMTP are optional.
 
-Not released yet (version `1.0.0.dev0`; the first release will be `1.0.0`, and the `v0.x` milestones
-of the build are in the roadmap of [specs/README.md](specs/README.md)). Today the CLI runs `tlsvigil
-check` (the checks of a `tlsvigil.toml` or of `--host`/`--domain`, printed as text or JSON, with
-exit codes) and, with `--notify`, delivers the result to the GitHub issue, Telegram and e-mail; the
-composite Action in `action.yml` runs that command in a workflow, and `template/` holds the files of
-the template repository, which is not published yet. Everything is specified in [specs/](specs/) first. The repository has been public since day zero; releasing and announcing
-are the maintainer's acts.
+Version `1.0.0`, the first release (the `v0.x` milestones of the build are in the roadmap of
+[specs/README.md](specs/README.md)). The CLI runs `tlsvigil check` (the checks of a `tlsvigil.toml`
+or of `--host`/`--domain`, printed as text or JSON, with exit codes) and, with `--notify`, delivers
+the result to the GitHub issue, Telegram and e-mail; the composite Action in `action.yml` runs that
+command in a workflow, and `template/` holds the files of the `tlsvigil-template` repository. What
+SemVer promises is in [docs/stability.md](docs/stability.md), and how a release goes in
+[docs/releasing.md](docs/releasing.md). Everything is specified in [specs/](specs/) first. The
+repository has been public since day zero; releasing and announcing are the maintainer's acts.
 
 Everything in the repository is English, except `README.pt-BR.md` (see Conventions).
 

@@ -5,6 +5,8 @@
 ![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
 ![runtime deps](https://img.shields.io/badge/runtime%20deps-0-brightgreen)
 [![CI](https://img.shields.io/github/actions/workflow/status/ryanvmorais/tlsvigil/ci.yml?label=CI&logo=githubactions&logoColor=white)](https://github.com/ryanvmorais/tlsvigil/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/tlsvigil?logo=pypi&logoColor=white)](https://pypi.org/project/tlsvigil/)
+[![Release](https://img.shields.io/github/v/release/ryanvmorais/tlsvigil?logo=github&logoColor=white)](https://github.com/ryanvmorais/tlsvigil/releases)
 ![license](https://img.shields.io/badge/license-Apache%202.0-blue?logo=apache&logoColor=white)
 
 **O TLSVigil é um monitor de vencimento de certificado TLS e de domínio, sem dependências: uma
@@ -20,12 +22,6 @@ dia e avisa enquanto ainda dá tempo de agir.
 Ele foi feito para pequenas empresas, donos de site e freelancers que cuidam de alguns sites, e não
 precisa de servidor: roda num agendamento diário num repositório seu no GitHub, nos minutos
 gratuitos do GitHub Actions, e abre uma issue lá quando algo pede atenção.
-
-> **Status:** em desenvolvimento, ainda não lançado; o primeiro lançamento será a `1.0.0`. Este
-> README descreve a ferramenta como ela está especificada em [specs/](specs/). Hoje o
-> `tlsvigil check` roda a partir de um clone, mostra o resultado e, com `--notify`, entrega o
-> resultado na issue do GitHub, no Telegram ou por e-mail; a Action roda o comando num workflow, e
-> o repositório-modelo ainda não foi publicado (os arquivos dele estão em [template/](template/)).
 
 ## O que ele verifica
 
@@ -60,17 +56,15 @@ script pode testar.
 
 ## Início rápido
 
-Ainda não publicado, então por enquanto rode a partir de um clone. Você precisa do
-[uv](https://docs.astral.sh/uv/).
+Instale o comando com o [pipx](https://pipx.pypa.io/) ou o [uv](https://docs.astral.sh/uv/); ele
+precisa do Python 3.12 ou mais novo.
 
 ```bash
-# Clone o repositório e instale o ambiente
-git clone https://github.com/ryanvmorais/tlsvigil.git
-cd tlsvigil
-uv sync
+# Instale o comando (ou: uv tool install tlsvigil)
+pipx install tlsvigil
 
 # Confira um host e um domínio, sem arquivo de configuração
-uv run tlsvigil check --host example.com --domain example.com --lang pt-BR
+tlsvigil check --host example.com --domain example.com --lang pt-BR
 ```
 
 Cada nome ganha uma linha, e a última linha resume a execução:
@@ -83,7 +77,7 @@ OK            example.com      domínio vence em 258 dias (2027-08-13)
 ```
 
 Para acompanhar a sua própria lista, escreva-a num arquivo `tlsvigil.toml` (próxima seção) e
-rode `uv run tlsvigil check` na mesma pasta.
+rode `tlsvigil check` na mesma pasta.
 
 ## Configuração
 
@@ -254,9 +248,9 @@ canal `github` ela não precisa de segredo nenhum: a issue é escrita com o toke
 
 ### Comece pelo modelo
 
-O repositório-modelo traz um `tlsvigil.toml`, o workflow diário e um arquivo do Dependabot que
-propõe cada release nova do TLSVigil. Ele ainda não foi publicado; os arquivos dele estão em
-[template/](template/).
+O repositório [tlsvigil-template](https://github.com/ryanvmorais/tlsvigil-template) traz um
+`tlsvigil.toml`, o workflow diário e um arquivo do Dependabot que propõe cada release nova do
+TLSVigil.
 
 1. **Crie o seu repositório** a partir do modelo (**Use this template** → **Create a new
    repository**), público ou privado. Não como fork: um fork começa com o agendamento desligado.
@@ -310,7 +304,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run TLSVigil
-        uses: ryanvmorais/tlsvigil@3a6171c98cf91597b3746f105730d23f5abea5b0 # main
+        uses: ryanvmorais/tlsvigil@53074840765369bed99ee67d6ce18967bff6ee20 # main
         # Telegram or e-mail: add the secrets (Settings → Secrets and variables → Actions), add the
         # channel to tlsvigil.toml and uncomment its lines.
         # with:

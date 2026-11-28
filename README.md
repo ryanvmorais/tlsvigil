@@ -7,6 +7,8 @@
 ![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
 ![runtime deps](https://img.shields.io/badge/runtime%20deps-0-brightgreen)
 [![CI](https://img.shields.io/github/actions/workflow/status/ryanvmorais/tlsvigil/ci.yml?label=CI&logo=githubactions&logoColor=white)](https://github.com/ryanvmorais/tlsvigil/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/tlsvigil?logo=pypi&logoColor=white)](https://pypi.org/project/tlsvigil/)
+[![Release](https://img.shields.io/github/v/release/ryanvmorais/tlsvigil?logo=github&logoColor=white)](https://github.com/ryanvmorais/tlsvigil/releases)
 ![license](https://img.shields.io/badge/license-Apache%202.0-blue?logo=apache&logoColor=white)
 
 **TLSVigil is a zero-dependency TLS certificate and domain expiry monitor: a command-line tool and
@@ -22,12 +24,6 @@ a day and tells you while there is still time to act.
 It is built for small businesses, site owners and freelancers who look after a few sites, and it
 needs no server: it runs on a daily schedule in a GitHub repository of yours, on the free GitHub
 Actions minutes, and opens an issue there when something needs attention.
-
-> **Status:** in development, not released yet; the first release will be `1.0.0`. This README
-> describes the tool as it is specified in [specs/](specs/). Today `tlsvigil check` runs from a
-> clone, prints the result and, with `--notify`, delivers it to the GitHub issue, Telegram or
-> e-mail; the Action runs it in a workflow, and the template repository is not published yet
-> (its files are in [template/](template/)).
 
 ## What it checks
 
@@ -62,16 +58,15 @@ an exit code a script can test.
 
 ## Quick start
 
-Not published yet, so for now run it from a clone. You need [uv](https://docs.astral.sh/uv/).
+Install the command with [pipx](https://pipx.pypa.io/) or [uv](https://docs.astral.sh/uv/); it
+needs Python 3.12 or later.
 
 ```bash
-# Clone the repository and install the environment
-git clone https://github.com/ryanvmorais/tlsvigil.git
-cd tlsvigil
-uv sync
+# Install the command (or: uv tool install tlsvigil)
+pipx install tlsvigil
 
 # Check one host and one domain, without a configuration file
-uv run tlsvigil check --host example.com --domain example.com
+tlsvigil check --host example.com --domain example.com
 ```
 
 Each name gets one line, and a last line sums up the run:
@@ -84,7 +79,7 @@ OK        example.com      domain expires in 258 days (2027-08-13)
 ```
 
 To watch your own list, write it in a `tlsvigil.toml` file (next section) and run
-`uv run tlsvigil check` in the same directory.
+`tlsvigil check` in the same directory.
 
 ## Configuration
 
@@ -254,9 +249,9 @@ alone it needs no secret: the issue is written with the workflow's own token.
 
 ### Start from the template
 
-The template repository holds a `tlsvigil.toml`, the daily workflow and a Dependabot file that
-proposes each new release of TLSVigil. It is not published yet; its files are in
-[template/](template/).
+The [tlsvigil-template](https://github.com/ryanvmorais/tlsvigil-template) repository holds a
+`tlsvigil.toml`, the daily workflow and a Dependabot file that proposes each new release of
+TLSVigil.
 
 1. **Create your repository** from the template (**Use this template** → **Create a new
    repository**), public or private. Not as a fork: a fork starts with its schedule off.
@@ -310,7 +305,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run TLSVigil
-        uses: ryanvmorais/tlsvigil@3a6171c98cf91597b3746f105730d23f5abea5b0 # main
+        uses: ryanvmorais/tlsvigil@53074840765369bed99ee67d6ce18967bff6ee20 # main
         # Telegram or e-mail: add the secrets (Settings → Secrets and variables → Actions), add the
         # channel to tlsvigil.toml and uncomment its lines.
         # with:
