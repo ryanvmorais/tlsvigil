@@ -20,6 +20,7 @@ from tlsvigil.rdap import (
     ErrorKind,
     Outcome,
     UnknownReason,
+    _message,
     _read_domain_answer,
 )
 
@@ -149,8 +150,15 @@ def test_the_days_left_are_rounded_down(offset: timedelta, days_left: int) -> No
     assert (result.expiration, result.days_left) == (expiration, days_left)
 
 
-def test_the_earliest_of_two_expiration_events_wins() -> None:
-    result = read(document("two-expirations"))
+@pytest.mark.parametrize("earliest_first", [False, True], ids=["earliest-last", "earliest-first"])
+def test_the_earliest_of_two_expiration_events_wins(earliest_first: bool) -> None:
+    """In both orders: the first or the last event alone would pass one of them."""
+    doc = document("two-expirations")
+    if earliest_first:
+        doc["events"].reverse()
+    assert doc["events"][0 if earliest_first else -1]["eventDate"] == "2027-02-13T04:00:00Z"
+
+    result = read(doc)
 
     assert result.expiration == datetime(2027, 2, 13, 4, 0, tzinfo=UTC)
     assert result.days_left == 77  # 77 days and 16 hours
@@ -286,6 +294,26 @@ def test_markup_and_control_characters_are_kept_as_read() -> None:
 def test_a_body_that_is_not_a_json_object_is_an_invalid_response(body: bytes) -> None:
     """A deeply nested body and a number of 5000 digits are caught, never raised (RNF-04)."""
     assert_invalid(read(body))
+
+
+def test_a_body_that_is_not_json_names_the_parser_error() -> None:
+    result = read(b"<html><body>Service unavailable</body></html>")
+
+    assert result.message == "the answer is not JSON: Expecting value: line 1 column 1 (char 0)"
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (ValueError("bad"), "bad"),
+        (ValueError(), "ValueError"),
+        (RecursionError(), "RecursionError"),
+    ],
+    ids=["text", "no-text", "no-text-recursion"],
+)
+def test_a_failure_without_text_is_named_by_its_type(exc: BaseException, expected: str) -> None:
+    """The message of an error result is never empty."""
+    assert _message(exc) == expected
 
 
 @pytest.mark.parametrize(

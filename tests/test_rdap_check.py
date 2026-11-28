@@ -18,7 +18,7 @@ import ssl
 import threading
 import time
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -28,15 +28,16 @@ import trustme
 
 from http_server import LocalHTTPServer, RecordedRequest, Route
 from network_guard import NetworkGuard
-from tlsvigil import __version__, https
+from tlsvigil import __version__, https, rdap
 from tlsvigil.rdap import (
     MAX_DOMAIN_BYTES,
-    MAX_REDIRECTS,
     DomainResult,
     ErrorKind,
     Outcome,
     RdapClient,
     UnknownReason,
+    _follow,
+    _RequestFailed,
 )
 
 DATA = Path(__file__).parent / "data" / "rdap"
@@ -48,6 +49,9 @@ TIMEOUT = 5.0
 BOOTSTRAP_PATH = "/dns.json"
 BASE_PATH = "/rdap/"
 DOMAIN_PATH = BASE_PATH + "domain/example.com"
+# The redirects followed on one request; written out, because the limit is part of the design
+# (ADR-5) and a test that read the constant would follow any change to it.
+REDIRECT_LIMIT = 3
 # A documentation address (RFC 5737): nothing may ever connect to it.
 PROXY = "http://192.0.2.1:8080"
 
@@ -306,6 +310,19 @@ def test_without_a_time_the_check_counts_from_now_in_utc(
     assert before <= result.checked_at <= datetime.now(UTC)
 
 
+def test_a_time_given_in_another_zone_is_kept_in_utc(
+    registry: LocalHTTPServer, make_client: Callable[..., RdapClient]
+) -> None:
+    registry.routes[DOMAIN_PATH] = rdap_answer("example.com")
+    sao_paulo = NOW.astimezone(timezone(timedelta(hours=-3)))
+
+    result = make_client().check_domain("example.com", now=sao_paulo)
+
+    assert result.checked_at == NOW
+    assert result.checked_at.tzinfo is UTC
+    assert result.days_left == 258
+
+
 @pytest.mark.parametrize(
     ("domain", "now"),
     [
@@ -388,6 +405,59 @@ def test_a_failed_bootstrap_is_kept_and_sends_no_domain_request(
     assert [request.path for request in https_server.requests] == [BOOTSTRAP_PATH]
 
 
+def test_a_bootstrap_larger_than_a_domain_answer_is_read(
+    https_server: LocalHTTPServer, make_client: Callable[..., RdapClient]
+) -> None:
+    """The bootstrap has its own cap, 2 MiB, four times that of a domain answer (ADR-4)."""
+    document = {
+        "description": "x" * (1024 * 1024),
+        "services": [[["com"], [https_server.url(BASE_PATH)]]],
+    }
+    body = json.dumps(document).encode()
+    assert MAX_DOMAIN_BYTES < len(body) < 2 * 1024 * 1024
+    https_server.routes[BOOTSTRAP_PATH] = Route(200, body)
+    https_server.routes[DOMAIN_PATH] = rdap_answer("example.com")
+
+    result = make_client().check_domain("example.com", now=NOW)
+
+    assert result.outcome is Outcome.DATED
+
+
+def test_a_bootstrap_announced_over_its_cap_is_a_bootstrap_error(
+    https_server: LocalHTTPServer, make_client: Callable[..., RdapClient]
+) -> None:
+    announced = str(2 * 1024 * 1024 + 1)
+    https_server.routes[BOOTSTRAP_PATH] = Route(200, b"{}", {"Content-Length": announced})
+
+    result = make_client().check_domain("example.com", now=NOW)
+
+    assert_error(result, ErrorKind.BOOTSTRAP)
+    assert result.message == "the answer is larger than 2048 KiB"
+
+
+def test_without_a_context_the_client_uses_the_context_of_the_check(
+    monkeypatch: pytest.MonkeyPatch,
+    registry: LocalHTTPServer,
+    client_context: ssl.SSLContext,
+) -> None:
+    """The control of the test below: the default context is the one ``create_context`` makes."""
+    made: list[ssl.SSLContext] = []
+
+    def create_context() -> ssl.SSLContext:
+        """Give the context that trusts the test CA, and record that it was asked for."""
+        made.append(client_context)
+        return client_context
+
+    monkeypatch.setattr(rdap, "create_context", create_context)
+    registry.routes[DOMAIN_PATH] = rdap_answer("example.com")
+    client = RdapClient(timeout=TIMEOUT, bootstrap_url=registry.url(BOOTSTRAP_PATH))
+
+    result = client.check_domain("example.com", now=NOW)
+
+    assert made == [client_context]
+    assert result.outcome is Outcome.DATED
+
+
 def test_without_a_context_the_client_trusts_the_system_store_only(
     registry: LocalHTTPServer,
 ) -> None:
@@ -432,20 +502,31 @@ def test_a_status_outside_2xx_is_an_error_with_its_code(
     assert len(requests_to(registry, BASE_PATH)) == 1
 
 
-def test_a_closed_port_is_refused(
-    https_server: LocalHTTPServer, make_client: Callable[..., RdapClient]
+def test_a_refused_connection_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    https_server: LocalHTTPServer,
+    make_client: Callable[..., RdapClient],
 ) -> None:
-    # A port that was free a moment ago; nothing listens on it now.
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    serve_bootstrap(https_server, f"https://127.0.0.1:{port}{BASE_PATH}")
+    """Injected: a real refusal takes about two seconds on Windows, and test_https.py has one."""
+    connect = socket.create_connection
+    refused: list[object] = []
 
-    # 5 seconds, because a refused connection on the Windows loopback takes about two.
-    result = make_client(timeout=5).check_domain("example.com", now=NOW)
+    def refuse_the_registry(address: Any, *args: Any, **kwargs: Any) -> socket.socket:
+        """Refuse the registry's port as a closed port does; delegate the bootstrap."""
+        if address == ("127.0.0.1", 9):
+            refused.append(address)
+            raise ConnectionRefusedError(61, "Connection refused")
+        return connect(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", refuse_the_registry)
+    serve_bootstrap(https_server, f"https://127.0.0.1:9{BASE_PATH}")
+
+    result = make_client().check_domain("example.com", now=NOW)
 
     assert_error(result, ErrorKind.REFUSED)
+    assert result.message == "[Errno 61] Connection refused"
     assert result.server == "127.0.0.1"
+    assert refused == [("127.0.0.1", 9)]
 
 
 @pytest.mark.parametrize(
@@ -590,13 +671,17 @@ def test_a_body_that_never_ends_is_too_large(
     assert_error(result, ErrorKind.TOO_LARGE)
 
 
+# The one message of every redirect off the origin, a port out of range included.
+OFF_ORIGIN = "a redirect to another scheme, host or port"
+
+
 @pytest.mark.parametrize(
-    "location",
+    ("location", "message"),
     [
-        pytest.param("https://localhost:{port}/moved", id="another host"),
-        pytest.param("http://127.0.0.1:{port}/moved", id="http"),
-        pytest.param("https://127.0.0.1:99999/moved", id="a port out of range"),
-        pytest.param(None, id="no Location"),
+        pytest.param("https://localhost:{port}/moved", OFF_ORIGIN, id="another host"),
+        pytest.param("http://127.0.0.1:{port}/moved", OFF_ORIGIN, id="http"),
+        pytest.param("https://127.0.0.1:99999/moved", OFF_ORIGIN, id="a port out of range"),
+        pytest.param(None, "a redirect without a Location", id="no Location"),
     ],
 )
 def test_a_redirect_off_the_origin_is_not_followed(
@@ -604,6 +689,7 @@ def test_a_redirect_off_the_origin_is_not_followed(
     make_client: Callable[..., RdapClient],
     network_guard: NetworkGuard,
     location: str | None,
+    message: str,
 ) -> None:
     registry.routes["/moved"] = rdap_answer("example.com")
     if location is None:
@@ -614,8 +700,62 @@ def test_a_redirect_off_the_origin_is_not_followed(
     result = make_client().check_domain("example.com", now=NOW)
 
     assert_error(result, ErrorKind.REDIRECT)
+    assert result.message == message
     assert requests_to(registry, "/moved") == []
     assert "localhost" not in network_guard.lookups
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_every_redirect_status_is_followed_on_the_same_origin(
+    registry: LocalHTTPServer, make_client: Callable[..., RdapClient], status: int
+) -> None:
+    registry.routes[DOMAIN_PATH] = Route.redirect(status, "/moved")
+    registry.routes["/moved"] = rdap_answer("example.com")
+
+    result = make_client().check_domain("example.com", now=NOW)
+
+    assert result.outcome is Outcome.DATED
+    assert [request.path for request in registry.requests] == [
+        BOOTSTRAP_PATH,
+        DOMAIN_PATH,
+        "/moved",
+    ]
+
+
+@pytest.mark.parametrize("status", [300, 304])
+def test_a_location_on_another_status_is_not_followed(
+    registry: LocalHTTPServer, make_client: Callable[..., RdapClient], status: int
+) -> None:
+    """The near misses of the test above: 300 and 304 carry no redirect to follow."""
+    registry.routes[DOMAIN_PATH] = Route.redirect(status, "/moved")
+    registry.routes["/moved"] = rdap_answer("example.com")
+
+    result = make_client().check_domain("example.com", now=NOW)
+
+    assert_error(result, ErrorKind.HTTP)
+    assert result.message == f"HTTP {status}"
+    assert requests_to(registry, "/moved") == []
+
+
+@pytest.mark.parametrize(
+    ("url", "location"),
+    [
+        ("https://rdap.example/domain/x", "https://rdap.example:443/moved"),
+        ("https://rdap.example:443/domain/x", "https://RDAP.example/moved"),
+    ],
+    ids=["written-in-the-location", "written-in-the-url"],
+)
+def test_port_443_written_out_is_the_same_origin(url: str, location: str) -> None:
+    assert _follow(url, location) == location
+
+
+def test_port_0_is_not_port_443() -> None:
+    """An explicit port 0 is another port, never the default one."""
+    with pytest.raises(_RequestFailed) as raised:
+        _follow("https://rdap.example/domain/x", "https://rdap.example:0/moved")
+
+    assert raised.value.kind is ErrorKind.REDIRECT
+    assert raised.value.message == OFF_ORIGIN
 
 
 def test_a_redirect_to_another_port_is_not_followed(
@@ -649,7 +789,7 @@ def chain_of_redirects(server: LocalHTTPServer, hops: int) -> None:
     server.routes[paths[-1]] = rdap_answer("example.com")
 
 
-@pytest.mark.parametrize("hops", [1, MAX_REDIRECTS])
+@pytest.mark.parametrize("hops", [1, REDIRECT_LIMIT])
 def test_redirects_on_the_same_origin_are_followed_up_to_the_limit(
     registry: LocalHTTPServer, make_client: Callable[..., RdapClient], hops: int
 ) -> None:
@@ -665,14 +805,15 @@ def test_redirects_on_the_same_origin_are_followed_up_to_the_limit(
 def test_a_redirect_past_the_limit_is_an_error(
     registry: LocalHTTPServer, make_client: Callable[..., RdapClient]
 ) -> None:
-    chain_of_redirects(registry, MAX_REDIRECTS + 1)
+    chain_of_redirects(registry, REDIRECT_LIMIT + 1)
 
     result = make_client().check_domain("example.com", now=NOW)
 
     assert_error(result, ErrorKind.REDIRECT)
-    assert result.message == f"more than {MAX_REDIRECTS} redirects"
+    assert result.message == "more than 3 redirects"
     # The last hop, which holds the answer, was never asked.
-    assert requests_to(registry, f"/hop/{MAX_REDIRECTS + 1}") == []
+    assert len(requests_to(registry, "/hop/")) == REDIRECT_LIMIT
+    assert requests_to(registry, f"/hop/{REDIRECT_LIMIT + 1}") == []
 
 
 # ---------------------------------------------------------------------------
