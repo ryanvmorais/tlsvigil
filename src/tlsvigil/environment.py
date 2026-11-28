@@ -14,6 +14,7 @@ messages of TLSVigil never hold a secret, but the text of an exception from :mod
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
@@ -22,6 +23,7 @@ from typing import Final
 from urllib.parse import quote
 
 from tlsvigil.config import Channel, ConfigError, Notifications, Problem, SmtpServer
+from tlsvigil.output import printable
 
 __all__ = [
     "GITHUB_REPOSITORY",
@@ -345,13 +347,28 @@ def _is_address_list(value: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _forms(value: str) -> tuple[str, ...]:
+    r"""
+    Give every form a private value takes in a text the command writes (ADR-7).
+
+    Args:
+        value (str): A private value.
+
+    Returns:
+        tuple[str, ...]: The value as written; percent-encoded (the Telegram token sits in the
+            path of a URL, and an address in a query); escaped as a JSON string, as the report
+            of ``--json`` holds it (a ``"``, a ``\`` or a character outside ASCII); and escaped by
+            :func:`~tlsvigil.output.printable`, as the text report holds it.
+    """
+    return (value, quote(value, safe=""), json.dumps(value)[1:-1], printable(value))
+
+
 class Redactor:
     """
     Replace every form of the private values in a text with :data:`REDACTED` (RNF-03, ADR-7).
 
-    Each value is replaced as written and percent-encoded (the Telegram token sits in the path of
-    a URL, and an address in a query), the longest first, so a value that holds another is
-    replaced whole and not around the shorter one.
+    Each value is replaced in each of its forms (:func:`_forms`), the longest first, so a value
+    that holds another is replaced whole and not around the shorter one.
     """
 
     def __init__(self, values: Iterable[str]) -> None:
@@ -362,7 +379,7 @@ class Redactor:
             values (Iterable[str]): The values, usually :meth:`ChannelSettings.private_values`;
                 an empty value is ignored, since it would match everywhere.
         """
-        forms = {form for value in values if value for form in (value, quote(value, safe=""))}
+        forms = {form for value in values if value for form in _forms(value)}
         # At a position, re tries the alternatives in order: the longest first wins.
         ordered = sorted(forms, key=len, reverse=True)
         self._pattern = re.compile("|".join(map(re.escape, ordered))) if ordered else None

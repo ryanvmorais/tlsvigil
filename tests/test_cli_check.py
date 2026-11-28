@@ -30,8 +30,16 @@ from network_guard import NetworkGuard
 from runs import leaf, serve_registry
 from tls_server import LocalServer
 from tlsvigil import cli
-from tlsvigil.cli import EXIT_ATTENTION, EXIT_INTERNAL, EXIT_OK, EXIT_USAGE, main
+from tlsvigil.cli import (
+    EXIT_ATTENTION,
+    EXIT_INTERNAL,
+    EXIT_OK,
+    EXIT_USAGE,
+    MAX_TRACEBACK_CHARS,
+    main,
+)
 from tlsvigil.i18n import MESSAGES, Lang, translate
+from tlsvigil.output import printable
 from tlsvigil.runner import Report
 
 Serve = Callable[..., LocalServer]
@@ -650,6 +658,79 @@ def test_a_crash_exits_three_with_the_traceback(
     assert captured.err.startswith(sentence)
     assert "Traceback (most recent call last):" in captured.err
     assert captured.err.rstrip().endswith("RuntimeError: a bug in the run")
+
+
+def test_the_traceback_escapes_a_message_from_the_outside(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A line break, a workflow command, an escape sequence and a direction mark: what a host or a
+    # server could put in the text of an exception that a bug lets through.
+    message = f"first\n::warning::planted{chr(0x1B)}[31m{chr(0x202E)}\rend"
+
+    def _crash(*args: object, **kwargs: object) -> Report:
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(cli, "run", _crash)
+
+    code = main(["check", "--domain", NO_RDAP])
+
+    err = capsys.readouterr().err
+    assert code == EXIT_INTERNAL
+    # Control: the message is there, whole, on the last line, escaped.
+    assert err.endswith(f"RuntimeError: {printable(message)}\n")
+    assert not any(line.startswith("::") for line in err.splitlines())
+    assert chr(0x1B) not in err
+    assert chr(0x202E) not in err
+    assert "\r" not in err
+
+
+def test_a_long_traceback_keeps_its_end_within_the_cap(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def _crash(*args: object, **kwargs: object) -> Report:
+        raise RuntimeError("x" * (2 * MAX_TRACEBACK_CHARS) + " the end")
+
+    monkeypatch.setattr(cli, "run", _crash)
+
+    code = main(["check", "--domain", NO_RDAP])
+
+    sentence, traceback = capsys.readouterr().err.split("\n", 1)
+    assert code == EXIT_INTERNAL
+    assert sentence.startswith("tlsvigil: internal error")
+    assert len(traceback) == MAX_TRACEBACK_CHARS
+    assert traceback.startswith("[...]\n")
+    assert traceback.endswith("x the end\n")
+
+
+class _FullDisk(io.StringIO):
+    """A standard output redirected to a file on a full disk."""
+
+    def write(self, text: str, /) -> int:
+        """
+        Fail as a full disk does.
+
+        Args:
+            text (str): Ignored.
+
+        Raises:
+            OSError: Always.
+        """
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def test_a_report_that_cannot_be_written_exits_three(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A result that needs attention: an escaped exception would exit 1, which reads as one.
+    _replace_run(monkeypatch, reports.report(reports.invalid()))
+    monkeypatch.setattr(sys, "stdout", _FullDisk())
+
+    code = main(["check", "--domain", NO_RDAP])
+
+    err = capsys.readouterr().err
+    assert code == EXIT_INTERNAL
+    assert err.startswith("tlsvigil: internal error")
+    assert err.endswith(f"OSError: [Errno {errno.ENOSPC}] No space left on device\n")
 
 
 # ---------------------------------------------------------------------------

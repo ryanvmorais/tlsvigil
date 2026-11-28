@@ -749,6 +749,11 @@ which is what RF-10 guards.
     delivery to the channels after it. They are now refused with the other forms
     (`env.invalid.credential`). An `AUTH` challenge that is not base64 raised `binascii.Error` the
     same way; it now fails the delivery with `mail.invalid`.
+12. **ADR-7: the Redactor knows the escaped forms of a value too.** It replaced a value as written
+    and percent-encoded; the report of `--json` escapes a `"`, a `\` or a character outside ASCII,
+    and the text report escapes a format character, so a value holding one, quoted by a server,
+    passed the redaction in that form. Each value is now also replaced as `json.dumps` and
+    `printable` write it.
 
 ## Implementation notes
 

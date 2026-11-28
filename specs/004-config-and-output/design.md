@@ -573,6 +573,16 @@ brackets are the only way to give a port to an IPv6 address.
    with `--domain` would be refused too, and nested groups are deprecated since Python 3.11.
    `main` checks the clash after parsing and calls `error()` on the `check` parser, which prints
    the usage of `check` and exits `2`, as the group would.
+6. **ADR-3, ADR-4: the traceback of an internal error is escaped and capped.** The message of an
+   exception may quote a host's or a server's text; it reached the standard error with its line
+   breaks and control characters as they were. The traceback is now laid out as the
+   `traceback` module does, each message on one line, every line escaped by `printable`, then
+   redacted, and only its last 16 KiB are kept (`MAX_TRACEBACK_CHARS`), where the exception is.
+   The tests plant a message with a line break, a workflow command, an escape sequence and a
+   direction mark, and one twice the cap.
+7. **ADR-3: a report that cannot be written exits `3`.** The write of the report sat after the
+   `try` of the internal error, so an `OSError` other than a closed pipe (a full disk) escaped
+   `main`, and Python exited `1`, which reads as "needs attention". The write is now inside it.
 
 ## Implementation notes
 

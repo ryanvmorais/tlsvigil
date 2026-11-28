@@ -419,6 +419,24 @@ def _command(line: str) -> None:
     sys.stdout.flush()
 
 
+def _command_data(text: str) -> str:
+    r"""
+    Escape the data of a workflow command, as ``@actions/core`` does before ``::add-mask::``.
+
+    The runner reads ``%25`` in the data as ``%``, so a secret holding that text would register a
+    mask other than itself and stay visible in the log (RNF-03). The line breaks are escaped too,
+    though :func:`main` already gives each line of a secret its own mask.
+
+    Args:
+        text (str): The data, such as one line of a secret.
+
+    Returns:
+        str: The text with ``%``, ``\r`` and ``\n`` as ``%25``, ``%0D`` and ``%0A``.
+    """
+    # "%" first, so the "%" of the other two is not escaped again.
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
 def _append(environ: Mapping[str, str], variable: str, text: str) -> None:
     """
     Append a text to the file a variable of the runner names; nothing when it is not set.
@@ -501,7 +519,7 @@ def main(environ: Mapping[str, str] | None = None, *, check: Check = _check) -> 
     for secret in inputs.secrets:
         for line in secret.splitlines():
             if line:
-                _command(f"::add-mask::{line}")
+                _command(f"::add-mask::{_command_data(line)}")
     # A fresh token, so no text of the run can know it and turn the commands back on (ADR-5).
     token = secrets.token_hex(16)
     _command(f"::stop-commands::{token}")
@@ -515,11 +533,13 @@ def main(environ: Mapping[str, str] | None = None, *, check: Check = _check) -> 
             # The first run has no cache to restore, so no directory either.
             state.parent.mkdir(parents=True, exist_ok=True)
         sys.stdout = cast(TextIO, _Tee(out, copy))
-        sys.stderr = cast(TextIO, _Tee(err, copy))
+        # The command's standard error goes to the real standard output too: the runner reads
+        # the two pipes apart, so a line written to stderr before the resume could be read after
+        # it, with the commands back on. On one pipe the resume comes after every line.
+        sys.stderr = cast(TextIO, _Tee(out, copy))
         code = check(_arguments(inputs, state), channel_environment(environ))
     finally:
         sys.stdout, sys.stderr = out, err
-        err.flush()
         _command(f"::{token}::")
 
     lang = inputs.lang or Lang.EN
