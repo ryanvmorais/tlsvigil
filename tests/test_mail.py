@@ -597,6 +597,27 @@ def test_a_reply_that_drips_lines_is_bounded_by_the_deadline_of_the_whole_sessio
     )
 
 
+def test_a_line_that_drips_bytes_is_bounded_by_the_deadline_of_the_whole_session(
+    smtp: Start, client_context: ssl.SSLContext
+) -> None:
+    # Each byte comes well inside the timeout, so only the time left before each read of the
+    # socket, not before each line, ends the session: the greeting alone takes 5 s.
+    server = smtp(behaviour="drip", interval=0.05, greeting=b"220 " + b"x" * 96 + b"\r\n")
+    started = time.monotonic()
+
+    delivery, state = _channel(server, client_context, timeout=0.4).deliver(
+        NEW, BEFORE, NOW, Lang.EN
+    )
+
+    assert time.monotonic() - started < 2
+    assert delivery.message is not None
+    assert delivery.message.startswith(
+        "the SMTP server could not be reached: the server did not answer within the timeout"
+    )
+    assert state == BEFORE
+    _no_secret(server)
+
+
 def test_a_closed_port_is_refused(client_context: ssl.SSLContext) -> None:
     # A port that was free a moment ago; nothing listens on it now. The timeout is 5 seconds,
     # because a refused connection on the Windows loopback takes about two.

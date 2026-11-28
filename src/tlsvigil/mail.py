@@ -9,7 +9,8 @@ certificate is verified with the context of every check (RF-05 of spec 002).
 :mod:`smtplib` bounds each socket operation, not the session, and reads a reply of any number of
 lines; it also looks up the machine's name for ``EHLO``. :class:`_BoundedSMTP` and
 :class:`_BoundedSMTPSSL` close those gaps (ADR-6): one deadline for the whole session, the time
-left set before each line read and each write, a reply refused past :data:`MAX_REPLY_LINES`, and
+left set before each read of the socket and each write, so a server that sends a byte now and
+then cannot hold a line past it, a reply refused past :data:`MAX_REPLY_LINES`, and
 ``localhost`` as the name given in ``EHLO``. Every failure becomes the delivery's message, with
 the server's reply code and text escaped; a refused recipient is counted, never named.
 """
@@ -107,14 +108,45 @@ class _Bounded(smtplib.SMTP):
         self._bound()
         super().send(s)
 
+    def _readline(self) -> bytes:
+        """
+        Read one line of at most ``_MAX_LINE_BYTES + 1`` bytes, the time left set before each read.
+
+        :meth:`io.BufferedReader.readline` reads the socket as many times as a line needs, each
+        read with the whole timeout again, so a server that sends one byte before each timeout
+        would hold one line for thousands of them. :meth:`~io.BufferedReader.peek` reads the
+        socket once at most, when nothing is buffered, so the deadline bounds the line (ADR-6).
+
+        Returns:
+            bytes: The line with its line break; shorter without one when the connection ended,
+                and empty when it had ended already.
+        """
+        assert self.file is not None  # getreply makes it first
+        parts: list[bytes] = []
+        size = 0
+        while size <= _MAX_LINE_BYTES:
+            self._bound()
+            buffered = self.file.peek(1)
+            if not buffered:
+                break
+            end = buffered.find(b"\n")
+            wanted = len(buffered) if end < 0 else end + 1
+            # Served from the buffer, so no read of the socket happens here.
+            part = self.file.read(min(wanted, _MAX_LINE_BYTES + 1 - size))
+            parts.append(part)
+            size += len(part)
+            if part.endswith(b"\n"):
+                break
+        return b"".join(parts)
+
     def getreply(self) -> tuple[int, bytes]:
         r"""
         Read one reply of the server, within the time left and :data:`MAX_REPLY_LINES` lines.
 
-        A copy of :meth:`smtplib.SMTP.getreply` (Python 3.12 to 3.15) with two changes: the
-        socket timeout is set to the time left before each line, and a reply that is still going
-        at the last line allowed is refused (ADR-6). A timeout is raised as it is, not turned
-        into a disconnection, so the message can say what happened.
+        A copy of :meth:`smtplib.SMTP.getreply` (Python 3.12 to 3.15) with two changes: each line
+        is read by :meth:`_readline`, with the time left set before each read of the socket, and
+        a reply that is still going at the last line allowed is refused (ADR-6). A timeout is
+        raised as it is, not turned into a disconnection, so the message can say what happened.
 
         Returns:
             tuple[int, bytes]: The reply code, ``-1`` when it cannot be read, and the text, its
@@ -132,9 +164,8 @@ class _Bounded(smtplib.SMTP):
         if self.file is None:
             self.file = self.sock.makefile("rb")
         while True:
-            self._bound()
             try:
-                line = self.file.readline(_MAX_LINE_BYTES + 1)
+                line = self._readline()
             except TimeoutError:
                 self.close()
                 raise

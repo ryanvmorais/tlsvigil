@@ -48,7 +48,7 @@ _MAX_LINE: Final = 4096
 # How the connection becomes TLS, as `SmtpSecurity` names it.
 type Security = Literal["tls", "starttls"]
 # How the server answers a connection: properly, or one way of misbehaving.
-type Behaviour = Literal["normal", "silent", "endless", "busy", "hangup", "reset", "noquit"]
+type Behaviour = Literal["normal", "silent", "endless", "busy", "hangup", "reset", "noquit", "drip"]
 
 
 class _Ended(Exception):
@@ -102,8 +102,10 @@ class LocalSMTPServer:
                 ``endless`` greets with continuation lines that never end; ``busy`` greets
                 with ``554`` and closes; ``hangup`` closes without a word after the first
                 command; ``reset`` resets the connection (a TCP RST) after the first command;
-                ``noquit`` closes without a word on ``QUIT``.
-            interval (float): The seconds between two lines of ``endless``.
+                ``noquit`` closes without a word on ``QUIT``; ``drip`` sends its greeting
+                one byte at a time.
+            interval (float): The seconds between two lines of ``endless``, or two bytes
+                of ``drip``.
             refuse (frozenset[str]): The sender ``MAIL`` refuses with ``553``, and the
                 recipients ``RCPT`` refuses with ``550``.
             greeting (bytes | None): The bytes sent as the greeting, line breaks included,
@@ -314,6 +316,9 @@ class _Session:
             if harness.behaviour == "busy":
                 self._reply(554, "5.3.2 localhost Service not available")
                 return
+            if harness.behaviour == "drip":
+                self._drip(harness.greeting or b"220 localhost ESMTP\r\n")
+                return
             if harness.greeting is None:
                 self._reply(220, "localhost ESMTP TLSVigil test server")
             else:
@@ -334,6 +339,21 @@ class _Session:
             # The reader first: a socket closed while a reader holds it keeps its descriptor.
             self.file.close()
             self.sock.close()
+
+    def _drip(self, greeting: bytes) -> None:
+        """
+        Send the greeting one byte at a time, until the client leaves or the server stops.
+
+        Args:
+            greeting (bytes): The bytes to send.
+        """
+        try:
+            for byte in greeting:
+                if self.harness.stopped.wait(self.harness.interval):
+                    return
+                self.sock.sendall(bytes([byte]))
+        except OSError:
+            pass  # the client closed the connection, as it should
 
     def _endless(self) -> None:
         """Greet with continuation lines until the client leaves or the server stops."""
