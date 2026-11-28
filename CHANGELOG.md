@@ -11,6 +11,8 @@ contains all six.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-28
+
 The first release.
 
 ### Added
@@ -51,4 +53,5 @@ The first release.
 - The files of a template repository under [`template/`](template/): a `tlsvigil.toml` and a daily
   workflow that pins the Action by commit SHA.
 
-[Unreleased]: https://github.com/ryanvmorais/tlsvigil/commits/main
+[Unreleased]: https://github.com/ryanvmorais/tlsvigil/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/ryanvmorais/tlsvigil/releases/tag/v1.0.0

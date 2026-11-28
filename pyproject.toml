@@ -11,7 +11,7 @@
 
 [project]
 name = "tlsvigil"
-version = "1.0.0.dev0"
+version = "1.0.0"
 description = "Get warned before a TLS certificate or a domain expires — runs on your own GitHub Actions."
 # Assembled at build time (see [tool.hatch.metadata.hooks.fancy-pypi-readme]): PyPI cannot resolve
 # the README's relative images and links, so the build rewrites them to absolute GitHub URLs.

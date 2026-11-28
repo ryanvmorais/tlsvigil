@@ -5,13 +5,12 @@ and the handful of concepts worth learning first if it is new to you.
 
 This is not exhaustive: the full version graph is pinned in `uv.lock`, and per-feature decisions
 live in the `### ADR-N` blocks of `specs/*/design.md`. This page is the map: the *shape* of the
-project and the reasoning behind each piece. The project is not released yet (`1.0.0.dev0`): today
-the package is the skeleton, the quality gate, the CI, the certificate check, the domain check,
-the `tlsvigil check` command (the configuration, the text and JSON output, the two languages and the
-exit codes) and its `--notify` (the GitHub issue, Telegram and e-mail, with a state file between
-runs), the composite Action that runs it in a workflow, and the files of the template repository
-under `template/`. The pieces marked **planned** below (the PyPI release and the publication of the
-template repository) are not done yet.
+project and the reasoning behind each piece. The first release is `1.0.0`: the package is the
+skeleton, the quality gate, the CI, the certificate check, the domain check, the `tlsvigil check`
+command (the configuration, the text and JSON output, the two languages and the exit codes) and
+its `--notify` (the GitHub issue, Telegram and e-mail, with a state file between runs), the
+composite Action that runs it in a workflow, and the files of the template repository under
+`template/`, published as the `tlsvigil-template` repository.
 
 The project is one small program with no runtime dependency:
 
@@ -96,7 +95,7 @@ leaves out on purpose.
 
 ### PyPI distribution
 
-**Planned.** The release is a pure-Python wheel and an sdist, installed with `pipx install tlsvigil`
+The release is a pure-Python wheel and an sdist, installed with `pipx install tlsvigil`
 or `uv tool install tlsvigil`. `.github/workflows/release.yml` publishes them from a GitHub Release
 through PyPI Trusted Publishing, with a dry run on TestPyPI started by hand (`docs/releasing.md`).
 The CI `package` job and the release build run `scripts/check-package.py` (the sdist, the wheel and
@@ -273,8 +272,7 @@ why a subject or body built from certificate or RDAP text is treated as plain da
 
 ### GitHub Actions: schedule and composite Action
 
-**Built (the Action and the template's files); planned (publishing the template repository).** The
-tool runs from a workflow in the user's own repository, on a daily `cron` schedule, on the free
+The tool runs from a workflow in the user's own repository, on a daily `cron` schedule, on the free
 minutes of a public repository. The composite Action in `action.yml` runs the package's source at
 the commit the workflow pins, with the runner's own Python and nothing installed, and keeps the
 state file between runs in the Actions cache (`actions/cache/restore` and `save`, one entry per

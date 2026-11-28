@@ -53,8 +53,9 @@ file says where the spec is.
 
 ## Roadmap
 
-Delivery is the milestone of the build (`v0.x`). No milestone is published: the first release is
-`1.0.0`. A spec still to be built has no milestone yet (`—`).
+Delivery is the milestone of the build (`v0.x`). No milestone was published on its own: `v0.1`
+to `v0.6` came with `1.0.0`, the first release. A spec still to be built has no milestone yet
+(`—`).
 
 | Spec | Scope | Delivery | Status |
 |---|---|---|---|

@@ -3,9 +3,8 @@
 Thanks for your interest in improving TLSVigil. By taking part you agree to follow the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
-TLSVigil is not released yet, and its commands and configuration can still change; from `1.0.0`
-it follows [Semantic Versioning](https://semver.org/). Open an issue before starting anything
-large.
+TLSVigil follows [Semantic Versioning](https://semver.org/): what is public and stable is in
+[docs/stability.md](docs/stability.md). Open an issue before starting anything large.
 
 ## Development
 
