@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any, BinaryIO
 
 import pytest
 
@@ -170,6 +171,21 @@ names = ["example.com", { name = "example.org" }, { name = "example.net", warn_d
     )
 
 
+def test_a_table_threshold_of_zero_is_kept(tmp_path: Path) -> None:
+    # 0 is valid (warn on the last day only); it must not fall back to the default.
+    text = """\
+[certificates]
+warn_days = 0
+hosts = ["example.com"]
+[domains]
+warn_days = 0
+names = ["example.com"]
+"""
+    loaded = load_config(_write(tmp_path, text))
+    assert loaded.hosts == (HostEntry("example.com", 443, 0),)
+    assert loaded.domains == (DomainEntry("example.com", 0),)
+
+
 def test_the_table_threshold_applies_when_written_after_the_list(tmp_path: Path) -> None:
     text = '[certificates]\nhosts = ["example.com"]\nwarn_days = 7\n'
     assert load_config(_write(tmp_path, text)).hosts == (HostEntry("example.com", 443, 7),)
@@ -287,6 +303,77 @@ def test_any_other_read_error_gives_its_reason(
     )
 
 
+def test_an_error_without_a_reason_gives_its_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _write(tmp_path, "")
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        # No errno: strerror is None, so the text of the error is all there is.
+        raise OSError("the disk went away")
+
+    monkeypatch.setattr(Path, "open", refuse)
+    error = _refused(path)
+    assert error.problems == (
+        Problem("", "config.unreadable", {"path": str(path), "detail": "the disk went away"}),
+    )
+
+
+class _Recorder:
+    """A file opened for reading that records, in ``sizes``, the size asked by every read."""
+
+    def __init__(self, file: BinaryIO) -> None:
+        """
+        Wrap an open file.
+
+        Args:
+            file (BinaryIO): The file.
+        """
+        self.file = file
+        self.sizes: list[int] = []
+
+    def __enter__(self) -> _Recorder:
+        """Give the recorder itself, as ``with path.open("rb") as file`` expects."""
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Close the real file."""
+        self.file.close()
+
+    def read(self, size: int = -1) -> bytes:
+        """
+        Record the size asked for, then read.
+
+        Args:
+            size (int): The most bytes to read; ``-1`` reads everything.
+
+        Returns:
+            bytes: What the file gave.
+        """
+        self.sizes.append(size)
+        return self.file.read(size)
+
+
+def test_a_large_file_is_read_only_up_to_one_byte_over_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _write(tmp_path, b"#" * (2 * 1024 * 1024))
+    opened: list[_Recorder] = []
+    real = Path.open
+
+    def recording(self: Path, *args: Any, **kwargs: Any) -> _Recorder:
+        """Open the file for real, wrapped so each read records the size it asked for."""
+        recorder = _Recorder(real(self, *args, **kwargs))
+        opened.append(recorder)
+        return recorder
+
+    monkeypatch.setattr(Path, "open", recording)
+
+    assert _places(_refused(path)) == [("", "config.too_large")]
+    # 256 KiB and one byte, written here: the cap of the design, not the constant.
+    assert [recorder.sizes for recorder in opened] == [[256 * 1024 + 1]]
+
+
 def test_a_file_one_byte_over_the_cap(tmp_path: Path) -> None:
     head = b'certificates.hosts = ["example.com"]\n#'
     path = _write(tmp_path, head + b"x" * (MAX_CONFIG_BYTES + 1 - len(head)))
@@ -397,10 +484,11 @@ _HOST = 'certificates.hosts = ["example.com"]\n'
         ("lang = 1\n" + _HOST, "lang", "config.lang"),
         ('timeout = "10"\n' + _HOST, "timeout", "config.timeout"),
         ("timeout = true\n" + _HOST, "timeout", "config.timeout"),
+        # Each alone, so the wrong type is what counts as the entry (no "nothing to check").
         ("certificates = 1\n", "certificates", "config.not_a_table"),
-        ("domains = []\n" + _HOST, "domains", "config.not_a_table"),
+        ("domains = []\n", "domains", "config.not_a_table"),
         ('certificates.hosts = "example.com"\n', "certificates.hosts", "config.not_a_list"),
-        ('domains.names = "example.com"\n' + _HOST, "domains.names", "config.not_a_list"),
+        ('domains.names = "example.com"\n', "domains.names", "config.not_a_list"),
         (
             'certificates.warn_days = "14"\n' + _HOST,
             "certificates.warn_days",
@@ -483,6 +571,8 @@ _HOST = 'certificates.hosts = ["example.com"]\n'
         ),
         # The bracket syntax of ADR-8.
         ('certificates.hosts = ["[::1"]\n', "certificates.hosts[1]", "config.host_syntax"),
+        # Unclosed, around what is not an address: the missing ']' is the problem named.
+        ('certificates.hosts = ["[example.com"]\n', "certificates.hosts[1]", "config.host_syntax"),
         ('certificates.hosts = ["[::1]443"]\n', "certificates.hosts[1]", "config.host_syntax"),
         (
             'certificates.hosts = ["[example.com]:443"]\n',
@@ -509,6 +599,20 @@ def test_a_bad_file_names_the_place_and_the_problem(
     tmp_path: Path, text: str, place: str, key: str
 ) -> None:
     assert _places(_refused(_write(tmp_path, text))) == [(place, key)]
+
+
+@pytest.mark.parametrize(
+    "port",
+    [
+        # int() would read these as 443: ARABIC-INDIC DIGIT FOUR, FOUR, THREE.
+        pytest.param(chr(0x664) + chr(0x664) + chr(0x663), id="arabic-indic-digits"),
+        # int() refuses more than 4300 digits with a ValueError of its own.
+        pytest.param("9" * 5000, id="5000-digits"),
+    ],
+)
+def test_a_port_is_one_to_five_ascii_digits(tmp_path: Path, port: str) -> None:
+    text = f'certificates.hosts = ["example.com:{port}"]\n'
+    assert _places(_refused(_write(tmp_path, text))) == [("certificates.hosts[1]", "host.port")]
 
 
 # One domain per rule of spec 003, in the file: each maps to its own sentence (ADR-2).
@@ -744,6 +848,12 @@ _SMTP = '[notifications]\nchannels = ["smtp"]\n[notifications.smtp]\nhost = "smt
             "notifications.github",
             "config.unknown_key",
         ),
+        # A channel's table names its variables only directly under [notifications].
+        (
+            _SMTP + '[notifications.smtp.github]\ntoken = "x"\n',
+            "notifications.smtp.github",
+            "config.unknown_key",
+        ),
     ],
 )
 def test_a_bad_notifications_table_names_the_place_and_the_problem(
@@ -825,6 +935,12 @@ _SECRET = "ghp_DoNotRepeatThisValue1234"
             f'{_SMTP}token = "{_SECRET}"\n',
             "notifications.smtp.token",
             "GITHUB_TOKEN, TLSVIGIL_TELEGRAM_TOKEN",
+        ),
+        # A secret-like key written as a table is still that key, not a channel's table.
+        (
+            f'[notifications.password]\nvalue = "{_SECRET}"\n',
+            "notifications.password",
+            "TLSVIGIL_SMTP_PASSWORD",
         ),
     ],
     ids=lambda value: value if isinstance(value, str) and "\n" not in value else None,

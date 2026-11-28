@@ -569,6 +569,18 @@ def test_a_state_file_that_cannot_be_written_is_a_warning_with_the_exit_code_unc
     assert not harness.state.exists()
 
 
+def test_a_secret_in_the_path_of_the_state_file_is_redacted(harness: Harness) -> None:
+    # The path comes from the command line, so it may hold anything, a token included.
+    missing = harness.directory / TOKEN / "state.json"
+
+    result = harness.check(WARNING, "--notify", "--state", str(missing))
+
+    assert result.code == EXIT_ATTENTION
+    shown = str(missing).replace(TOKEN, environment.REDACTED)
+    assert result.err.splitlines() == [translate(Lang.EN, "state.unwritable", path=shown)]
+    _assert_nothing_private(result.err)
+
+
 def test_the_path_of_the_state_file_is_shown_as_plain_text(harness: Harness) -> None:
     # A directory named with a right-to-left override (a name every system accepts): the read
     # refuses it and the move onto it fails, so both lines about the state file name it.
