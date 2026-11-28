@@ -371,6 +371,18 @@ class Step:
         (token,) = (match[1] for line in self.lines() if (match := STOP.fullmatch(line)))
         return token
 
+    def fenced(self) -> list[str]:
+        """
+        Give the lines the command wrote, both its streams: those between the stop and the resume.
+
+        Returns:
+            list[str]: The lines of the log inside the fence.
+        """
+        lines = self.lines()
+        token = self.token()
+        start = lines.index(f"::stop-commands::{token}")
+        return lines[start + 1 : lines.index(f"::{token}::")]
+
 
 class FakeCheck:
     """
@@ -536,6 +548,17 @@ def test_a_secret_on_several_lines_is_masked_line_by_line(step: RunStep) -> None
     ]
 
 
+def test_a_percent_in_a_secret_is_escaped_in_its_mask(step: RunStep) -> None:
+    # The runner reads %25 in a command's data as "%": unescaped, this mask would hide
+    # "pass%word%0A", not the secret.
+    result = step(environ(notify="false", smtp_password="pass%25word%0A"), FakeCheck())
+
+    assert result.lines()[:2] == [
+        "::add-mask::pass%2525word%250A",
+        f"::stop-commands::{result.token()}",
+    ]
+
+
 def test_the_tee_gives_the_descriptor_of_the_real_stream(tmp_path: Path) -> None:
     with open(tmp_path / "stream.txt", "w", encoding="utf-8") as stream:
         tee = action._Tee(stream, action._Copy(MAX_SUMMARY_BYTES))
@@ -571,14 +594,15 @@ def test_each_run_stops_the_commands_with_a_token_of_its_own(step: RunStep) -> N
 # ---------------------------------------------------------------------------
 
 
-def test_the_output_reaches_the_log_and_the_summary_in_the_order_written(
+def test_both_streams_reach_the_log_on_one_pipe_and_the_summary_in_the_order_written(
     step: RunStep,
 ) -> None:
     check = FakeCheck(writes=[("out", "one\n"), ("err", "two\n"), ("out", "three\n")])
     result = step(environ(notify="false"), check)
 
-    assert "one\nthree\n" in result.out
-    assert result.err == "two\n"
+    # The runner reads stdout and stderr apart; on stdout alone the order holds in the log too.
+    assert result.fenced() == ["one", "two", "three"]
+    assert result.err == ""
     assert result.summary == "### TLSVigil\n\n```\none\ntwo\nthree\n```\n"
 
 
@@ -770,7 +794,7 @@ class Recorder(io.TextIOBase):
         self._log.append((self._name, "flush"))
 
 
-def test_a_flush_of_the_command_and_the_errors_reach_the_log_before_the_commands_resume(
+def test_a_flush_of_the_command_and_its_errors_reach_the_log_on_stdout_before_the_resume(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     log: list[tuple[str, str]] = []
@@ -787,13 +811,13 @@ def test_a_flush_of_the_command_and_the_errors_reach_the_log_before_the_commands
 
     (_, stop), *_ = log
     token = stop.removeprefix("::stop-commands::").removesuffix("\n")
+    # Nothing reaches the real stderr: a line there could be read after the resume.
     assert log == [
         ("out", f"::stop-commands::{token}\n"),
         ("out", "flush"),
         ("out", "report\n"),
         ("out", "flush"),  # the command's flush reached the real stream
-        ("err", "warning\n"),
-        ("err", "flush"),  # what the command wrote to stderr is out before the resume
+        ("out", "warning\n"),  # the command's stderr, on the pipe of the resume
         ("out", f"::{token}::\n"),
         ("out", "flush"),
     ]
@@ -913,7 +937,7 @@ def test_a_config_that_starts_with_a_dash_reaches_the_command_as_a_value(
     # The command looked for a file named --json: a missing file, not a flag and not a usage
     # error of argparse, which would have raised SystemExit.
     assert result.outputs == "exit-code=2\n"
-    assert result.err.splitlines() == [
+    assert result.fenced() == [
         "Nothing was checked: the configuration --json cannot be used.",
         "  the file --json does not exist",
     ]
@@ -991,7 +1015,7 @@ def test_the_module_runs_the_command_with_the_channel_inputs(
     # form was judged and the chat id passed: both came from the inputs, where a command reading
     # the step's own environment would find neither.
     assert result.outputs == "exit-code=2\n"
-    assert result.err.splitlines() == [
+    assert result.fenced() == [
         "Nothing was checked: the environment variables of the notifications cannot be used.",
         "  TLSVIGIL_TELEGRAM_TOKEN: must be a Telegram bot token: digits, ':', "
         "then letters, digits, '_' or '-'",

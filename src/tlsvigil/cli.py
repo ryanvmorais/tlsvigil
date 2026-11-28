@@ -69,6 +69,17 @@ EXIT_INTERNAL: Final = 3
 # With --notify, a delivery failed, whatever the checks found (spec 005, RF-12).
 EXIT_DELIVERY: Final = 4
 
+# The most characters of a traceback the internal error writes, its end kept (ADR-3): a frame is
+# under 200, so a real bug fits whole, and a message thousands of characters long is cut.
+MAX_TRACEBACK_CHARS: Final = 16 * 1024
+
+# The first line of a traceback that was cut, itself within the cap.
+_CUT: Final = "[...]\n"
+
+# The sentences between two exceptions of a chain, as the traceback module writes them.
+_CAUSED: Final = "The above exception was the direct cause of the following exception:"
+_DURING: Final = "During handling of the above exception, another exception occurred:"
+
 # ---------------------------------------------------------------------------
 # Parser
 # ---------------------------------------------------------------------------
@@ -226,6 +237,87 @@ def _write_report(text: str) -> None:
         devnull = os.open(os.devnull, os.O_WRONLY)
         os.dup2(devnull, sys.stdout.fileno())
         os.close(devnull)
+
+
+def _exception_line(error: BaseException) -> str:
+    """
+    Write the last line of a traceback: the exception's type and its message.
+
+    Args:
+        error (BaseException): The exception.
+
+    Returns:
+        str: Such as ``RuntimeError: a bug``, the type qualified by its module as
+            :mod:`traceback` does; one string even when the message holds a line break, which
+            :func:`_traceback_text` then escapes.
+    """
+    kind = type(error)
+    name = kind.__qualname__
+    if kind.__module__ not in ("builtins", "__main__"):
+        name = f"{kind.__module__}.{name}"
+    try:
+        message = str(error)
+    except Exception:  # an exception whose __str__ fails still gets its line
+        message = "<the message could not be read>"
+    return f"{name}: {message}" if message else name
+
+
+def _traceback_lines(error: BaseException) -> list[str]:
+    """
+    Lay out an exception and the ones it was raised from, as :mod:`traceback` does.
+
+    The frames come from :func:`traceback.format_tb`, split into their lines; the message of each
+    exception, which may hold a line break, stays one item of the list (:func:`_exception_line`).
+
+    Args:
+        error (BaseException): The exception being handled.
+
+    Returns:
+        list[str]: The lines, the earliest exception first.
+    """
+    chain: list[BaseException] = []
+    current: BaseException | None = error
+    while current is not None and all(current is not seen for seen in chain):
+        chain.append(current)
+        current = current.__cause__ or (
+            None if current.__suppress_context__ else current.__context__
+        )
+
+    lines: list[str] = []
+    for index, exception in enumerate(reversed(chain)):
+        if index:
+            # The link between this exception and the one written just above it.
+            sentence = _CAUSED if exception.__cause__ is not None else _DURING
+            lines += ["", sentence, ""]
+        if exception.__traceback__ is not None:
+            lines.append("Traceback (most recent call last):")
+            for frame in traceback.format_tb(exception.__traceback__):
+                lines += frame.rstrip("\n").split("\n")
+        lines.append(_exception_line(exception))
+    return lines
+
+
+def _traceback_text(error: BaseException, redact: Callable[[str], str]) -> str:
+    """
+    Give the traceback the internal error writes (ADR-3).
+
+    The message of an exception may quote a URL, a header or a host's text: each line is escaped
+    like any outside text (ADR-4), so no control character reaches a terminal and no part of a
+    message starts a line of its own, where a log could read it as a workflow command; then the
+    whole is redacted (spec 005, ADR-7), which knows the escaped forms of the secrets too. The end
+    holds the exception, so a longer traceback keeps its last :data:`MAX_TRACEBACK_CHARS`.
+
+    Args:
+        error (BaseException): The exception being handled.
+        redact (Callable[[str], str]): The redaction of the run.
+
+    Returns:
+        str: The lines, each ending in a newline.
+    """
+    text = redact("".join(printable(line) + "\n" for line in _traceback_lines(error)))
+    if len(text) <= MAX_TRACEBACK_CHARS:
+        return text
+    return _CUT + text[len(text) - MAX_TRACEBACK_CHARS + len(_CUT) :]
 
 
 # ---------------------------------------------------------------------------
@@ -433,12 +525,13 @@ def main(
             text = render_json(report, exit_code, deliveries)
         else:
             text = render_text(report, lang, deliveries)
-    except Exception:
-        # A bug: one line a person can read, and the traceback for the report (ADR-3), which
-        # may quote a URL or a header, so it is formatted first and redacted (spec 005, ADR-7).
+        # Inside the try: a report that cannot be written is not a result either, and an
+        # exception escaping main() would exit 1, which reads as "needs attention".
+        _write_report(redact(text))
+    except Exception as error:
+        # A bug: one line a person can read, and the traceback for the report (ADR-3).
         sys.stderr.write(translate(lang, "cli.internal_error") + "\n")
-        sys.stderr.write(redact(traceback.format_exc()))
+        sys.stderr.write(_traceback_text(error, redact))
         return EXIT_INTERNAL
 
-    _write_report(redact(text))
     return exit_code

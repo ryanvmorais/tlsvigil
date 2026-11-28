@@ -488,6 +488,14 @@ notes.
 7. **The template's steps have names** (RF-09): "Check out the configuration" and "Run TLSVigil",
    which the page of a run shows in place of the `uses:` line; the rest of the workflow is the one
    of "Interfaces".
+8. **The command's standard error goes to the real standard output** (ADR-3, ADR-5; steps 4 and 5
+   of "The run"). The runner reads the two pipes of a step apart, so their order is not
+   kept: a line the command wrote to stderr before `::<token>::` could be read after it, with the
+   commands back on. Both tees now write to stdout, the pipe of the resume, and the step's own
+   stderr gets nothing; the copy for the summary is the same.
+9. **The data of `::add-mask::` is escaped** (RNF-03): the runner reads `%25`, `%0D` and `%0A` in
+   it as `%`, a carriage return and a line feed, so a secret holding that text registered a mask
+   other than itself. `%`, `\r` and `\n` are escaped as `@actions/core` does.
 
 ## Implementation notes
 

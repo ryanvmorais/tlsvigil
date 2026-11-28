@@ -7,6 +7,7 @@ The environment is a plain mapping handed to :func:`~tlsvigil.environment.read_s
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -27,6 +28,7 @@ from tlsvigil.environment import (
     read_settings,
 )
 from tlsvigil.i18n import MESSAGES, Lang, translate
+from tlsvigil.output import printable
 
 SERVER = SmtpServer("smtp.example.com", 587, SmtpSecurity.STARTTLS)
 EVERY_CHANNEL = Notifications((Channel.GITHUB, Channel.TELEGRAM, Channel.SMTP), SERVER)
@@ -366,6 +368,20 @@ def test_the_redactor_replaces_a_slash_percent_encoded_too() -> None:
     # urllib leaves "/" as it is by default; in a query string it travels as %2F.
     redacted = Redactor(["pa/ss word"])("GET /?p=pa%2Fss%20word and pa/ss word")
     assert redacted == f"GET /?p={REDACTED} and {REDACTED}"
+
+
+def test_the_redactor_replaces_a_value_as_the_json_and_the_text_report_escape_it() -> None:
+    # A quote, a backslash and a character outside ASCII: the JSON report escapes all three, and
+    # the text report escapes the zero-width space.
+    value = f'pa"ss\\w{chr(0xF6)}rd{chr(0x200B)}'
+    redact = Redactor([value])
+    as_json = json.dumps({"message": f"server said {value}"})
+    as_text = printable(f"server said {value}")
+    # The escaped forms really differ from the value, so only those forms can match here.
+    assert value not in as_json
+    assert value not in as_text
+    assert redact(as_json) == f'{{"message": "server said {REDACTED}"}}'
+    assert redact(as_text) == f"server said {REDACTED}"
 
 
 def test_the_redactor_replaces_the_longer_of_two_values_whole() -> None:
