@@ -20,6 +20,7 @@ from typing import Final, Literal
 from urllib.parse import urlsplit
 
 from http_server import LocalHTTPServer, RecordedRequest, Route
+from tlsvigil import __version__
 from tlsvigil.github import API_VERSION, BOT_LOGIN
 
 __all__ = [
@@ -43,6 +44,9 @@ TOKEN: Final = "fake-token-of-the-tests-0123456789"
 # The bot's token and the chat of the Telegram fake, made-up values in the forms Telegram uses.
 TELEGRAM_TOKEN: Final = "123:fake-telegram-token-of-the-tests"
 CHAT_ID: Final = "-1001234567890"
+
+# What both clients send as their User-Agent: the name and the installed version.
+USER_AGENT: Final = f"tlsvigil/{__version__}"
 
 # The issue numbers that get a route: more than any test opens.
 _NUMBERS: Final = range(1, 41)
@@ -130,10 +134,13 @@ class FakeGitHub:
             kind of request; the request is still recorded.
         problems (list[str]): What was wrong with the requests: a missing or wrong header.
         operations (list[Operation]): The kinds of request received, in order.
+        server (LocalHTTPServer | None): The server it was installed on, whose record also
+            holds the requests to a path the fake does not answer.
     """
 
     def __init__(self) -> None:
         """Start with no issue."""
+        self.server: LocalHTTPServer | None = None
         self.issues: dict[int, FakeIssue] = {}
         self.gone: dict[int, int] = {}
         self.answers: dict[Operation, Route] = {}
@@ -175,6 +182,7 @@ class FakeGitHub:
         for number in _NUMBERS:
             paths += [f"{base}/{number}", f"{base}/{number}/comments"]
         server.routes.update(dict.fromkeys(paths, route))
+        self.server = server
         return server.url("")
 
     # -----------------------------------------------------------------------
@@ -198,7 +206,7 @@ class FakeGitHub:
         for name, value in expected.items():
             if request.header(name) != value:
                 self.problems.append(f"{request.method} {request.path}: {name}")
-        if not (request.header("User-Agent") or "").startswith("tlsvigil/"):
+        if request.header("User-Agent") != USER_AGENT:
             self.problems.append(f"{request.method} {request.path}: User-Agent")
         if request.body and request.header("Content-Type") != "application/json":
             self.problems.append(f"{request.method} {request.path}: Content-Type")
@@ -382,7 +390,7 @@ class FakeTelegram:
             self.problems.append(f"method {request.method}")
         if request.header("Content-Type") != "application/json":
             self.problems.append("Content-Type")
-        if not (request.header("User-Agent") or "").startswith("tlsvigil/"):
+        if request.header("User-Agent") != USER_AGENT:
             self.problems.append("User-Agent")
         if self.answer is not None:
             return self.answer

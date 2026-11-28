@@ -10,12 +10,14 @@ which travels in the path of the URL, is in no message.
 from __future__ import annotations
 
 import ssl
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from fake_apis import CHAT_ID, TELEGRAM_TOKEN, FakeTelegram, Refusal, telegram_answer
 from http_server import LocalHTTPServer, Route
+from tlsvigil import telegram
 from tlsvigil.alerts import Event, EventKind, Finding, Plan
 from tlsvigil.certificate import create_context
 from tlsvigil.config import Channel
@@ -24,7 +26,7 @@ from tlsvigil.environment import TelegramSettings
 from tlsvigil.i18n import Lang
 from tlsvigil.messages import telegram_text
 from tlsvigil.state import ChannelState
-from tlsvigil.telegram import MAX_MESSAGE_CHARS, TelegramChannel
+from tlsvigil.telegram import TelegramChannel
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)
 
@@ -197,7 +199,8 @@ def test_a_description_with_a_line_break_is_escaped_and_cut(
     prefix = "Telegram refused the message: "
     assert delivery.message is not None
     assert delivery.message.startswith(prefix + "Bad Request:\\nline\\x1b[31m x")
-    assert len(delivery.message) == len(prefix) + MAX_MESSAGE_CHARS
+    # Telegram's description is cut at 200 characters, written here so a change to the cap fails.
+    assert len(delivery.message) == len(prefix) + 200
 
 
 @pytest.mark.parametrize(
@@ -207,8 +210,17 @@ def test_a_description_with_a_line_break_is_escaped_and_cut(
         (Route(502, b"<html>Bad Gateway</html>"), "Telegram answered HTTP 502"),
         (Route(200, b"not json"), "Telegram sent an answer TLSVigil cannot read"),
         (Route(200, b'{"ok": "true"}'), "Telegram answered HTTP 200"),
+        (telegram_answer(400, ""), "Telegram answered HTTP 400"),
+        (Route(400, b'{"ok": false, "description": 5}'), "Telegram answered HTTP 400"),
     ],
-    ids=["no-description", "not-json", "ok-not-json", "ok-not-true"],
+    ids=[
+        "no-description",
+        "not-json",
+        "ok-not-json",
+        "ok-not-true",
+        "empty-description",
+        "description-not-text",
+    ],
 )
 def test_an_answer_without_a_description_fails_with_its_status(
     channel: TelegramChannel, fake: FakeTelegram, answer: Route, message: str
@@ -219,6 +231,79 @@ def test_an_answer_without_a_description_fails_with_its_status(
 
     assert delivery == Delivery(Channel.TELEGRAM, DeliveryOutcome.FAILED, message)
     assert state == EMPTY
+
+
+@pytest.mark.parametrize(
+    ("size", "message"),
+    [
+        (64 * 1024, None),
+        (64 * 1024 + 1, "the Telegram Bot API could not be reached: the answer is too large"),
+    ],
+    ids=["64-KiB", "one-byte-more"],
+)
+def test_an_answer_is_read_up_to_64_kib(
+    channel: TelegramChannel, fake: FakeTelegram, size: int, message: str | None
+) -> None:
+    # A JSON `true` padded with spaces to the size: only the cap can refuse it.
+    fake.answer = Route(200, b'{"ok": true' + b" " * (size - 12) + b"}")
+
+    delivery, _ = _deliver(channel, fake, NEW)
+
+    assert delivery.message == message
+
+
+def test_a_silent_api_is_bounded_by_the_timeout(
+    api: str, fake: FakeTelegram, https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    https_server.routes[fake.path] = Route.silent()
+    settings = TelegramSettings(TELEGRAM_TOKEN, CHAT_ID)
+    channel = TelegramChannel(settings, timeout=0.3, context=client_context, api_url=api)
+    started = time.monotonic()
+
+    delivery, _ = channel.deliver(NEW, EMPTY, NOW, Lang.EN)
+
+    assert time.monotonic() - started < 2
+    assert delivery.message == (
+        "the Telegram Bot API could not be reached: the server did not answer within the timeout"
+    )
+
+
+def test_an_api_root_with_a_trailing_slash_is_the_same_root(
+    api: str, fake: FakeTelegram, client_context: ssl.SSLContext
+) -> None:
+    settings = TelegramSettings(TELEGRAM_TOKEN, CHAT_ID)
+    channel = TelegramChannel(settings, timeout=5.0, context=client_context, api_url=api + "/")
+
+    delivery, _ = _deliver(channel, fake, NEW)
+
+    # Read on the channel: the local server folds a leading "//" of a path into one "/".
+    assert channel.api_url == api
+    assert delivery.outcome is DeliveryOutcome.SENT
+    assert len(fake.messages) == 1
+
+
+def test_the_default_context_is_the_one_of_every_check(
+    api: str, fake: FakeTelegram, client_context: ssl.SSLContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[ssl.SSLContext] = []
+
+    def context() -> ssl.SSLContext:
+        """
+        Stand for create_context, with the test CA trusted.
+
+        Returns:
+            ssl.SSLContext: The client context of the tests.
+        """
+        made.append(client_context)
+        return client_context
+
+    monkeypatch.setattr(telegram, "create_context", context)
+    channel = TelegramChannel(TelegramSettings(TELEGRAM_TOKEN, CHAT_ID), timeout=5.0, api_url=api)
+
+    delivery, _ = _deliver(channel, fake, NEW)
+
+    assert delivery.outcome is DeliveryOutcome.SENT
+    assert made == [client_context]
 
 
 def test_an_api_that_cannot_be_reached_fails_without_the_url(api: str, fake: FakeTelegram) -> None:

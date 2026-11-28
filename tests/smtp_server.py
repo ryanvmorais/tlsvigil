@@ -8,7 +8,8 @@ e-mail channel: ``EHLO``, ``STARTTLS``, ``AUTH PLAIN`` and ``LOGIN``, ``MAIL``, 
 before or after TLS, and every message it takes. It can also misbehave: leave ``STARTTLS`` out of
 its ``EHLO`` while still offering ``AUTH`` (what a server stripped by an attacker looks like),
 stay silent, stream continuation lines without end, turn the client away, hang up in the middle
-of the session, or refuse the sender or some recipients.
+of the session or reset it, leave ``QUIT`` unanswered, greet with any bytes, pad its ``EHLO``
+with more lines, or refuse the sender or some recipients.
 
 The standard library lost ``smtpd`` in Python 3.12, and a dependency would not misbehave on
 purpose. Each connection is served in its own thread, the threads are joined on exit, and their
@@ -22,6 +23,7 @@ import binascii
 import socket
 import socketserver
 import ssl
+import struct
 import sys
 import threading
 from types import TracebackType
@@ -46,7 +48,7 @@ _MAX_LINE: Final = 4096
 # How the connection becomes TLS, as `SmtpSecurity` names it.
 type Security = Literal["tls", "starttls"]
 # How the server answers a connection: properly, or one way of misbehaving.
-type Behaviour = Literal["normal", "silent", "endless", "busy", "hangup"]
+type Behaviour = Literal["normal", "silent", "endless", "busy", "hangup", "reset", "noquit"]
 
 
 class _Ended(Exception):
@@ -83,6 +85,8 @@ class LocalSMTPServer:
         behaviour: Behaviour = "normal",
         interval: float = 0.0,
         refuse: frozenset[str] = frozenset(),
+        greeting: bytes | None = None,
+        padding: int = 0,
     ) -> None:
         """
         Prepare a server; it starts listening on ``__enter__``.
@@ -97,10 +101,14 @@ class LocalSMTPServer:
             behaviour (Behaviour): ``normal``; ``silent`` accepts and never sends a byte;
                 ``endless`` greets with continuation lines that never end; ``busy`` greets
                 with ``554`` and closes; ``hangup`` closes without a word after the first
-                command.
+                command; ``reset`` resets the connection (a TCP RST) after the first command;
+                ``noquit`` closes without a word on ``QUIT``.
             interval (float): The seconds between two lines of ``endless``.
             refuse (frozenset[str]): The sender ``MAIL`` refuses with ``553``, and the
                 recipients ``RCPT`` refuses with ``550``.
+            greeting (bytes | None): The bytes sent as the greeting, line breaks included,
+                instead of the usual ``220`` line.
+            padding (int): How many more lines the ``EHLO`` reply has, after the name.
         """
         self.context = context
         self.security = security
@@ -109,6 +117,8 @@ class LocalSMTPServer:
         self.behaviour = behaviour
         self.interval = interval
         self.refuse = refuse
+        self.greeting = greeting
+        self.padding = padding
         self.port = 0
         self.commands: list[str] = []
         self.verbs: list[str] = []
@@ -304,15 +314,25 @@ class _Session:
             if harness.behaviour == "busy":
                 self._reply(554, "5.3.2 localhost Service not available")
                 return
-            self._reply(220, "localhost ESMTP TLSVigil test server")
+            if harness.greeting is None:
+                self._reply(220, "localhost ESMTP TLSVigil test server")
+            else:
+                self.sock.sendall(harness.greeting)
             if harness.behaviour == "hangup":
                 self._text()
                 return  # the connection closes with no reply to the command
+            if harness.behaviour == "reset":
+                self._text()
+                # Linger on with a zero timeout: the close sends a RST instead of a FIN.
+                self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                return
             while not harness.stopped.is_set() and self._command(self._text()):
                 pass
         except _Ended:
             pass  # the client left; nothing to answer
         finally:
+            # The reader first: a socket closed while a reader holds it keeps its descriptor.
+            self.file.close()
             self.sock.close()
 
     def _endless(self) -> None:
@@ -357,7 +377,8 @@ class _Session:
             case "NOOP":
                 self._reply(250, "2.0.0 OK")
             case "QUIT":
-                self._reply(221, "2.0.0 Bye")
+                if self.harness.behaviour != "noquit":
+                    self._reply(221, "2.0.0 Bye")
                 return False
             case _:
                 self._reply(502, "5.5.2 Command not recognised")
@@ -372,6 +393,7 @@ class _Session:
         """
         harness = self.harness
         lines = ["localhost greets you"]
+        lines += [f"X-PADDING-{index}" for index in range(harness.padding)]
         if harness.security == "starttls" and harness.offer_starttls and not self.secure:
             lines.append("STARTTLS")
         # Offered in clear as well: what a server whose STARTTLS was stripped looks like.

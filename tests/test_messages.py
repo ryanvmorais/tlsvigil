@@ -20,6 +20,7 @@ from tlsvigil.messages import (
     GITHUB_CAP,
     MARKER,
     TELEGRAM_CAP,
+    _fit,
     code_span,
     comment,
     detail,
@@ -125,6 +126,15 @@ def test_a_change_names_the_reason_it_had_before() -> None:
         "Changed: a.example:443, certificate failed verification: "
         "the certificate is not for this host "
         "(was invalid: the chain does not lead to a trusted authority)"
+    )
+
+
+def test_a_change_from_an_error_names_the_kind_it_had_before() -> None:
+    # An error's kind is read from the `error.` keys, a reason from the `reason.` keys.
+    plan = Plan((Event(EventKind.CHANGED, DOMAIN_SOON, DOMAIN_ERROR),), (DOMAIN_SOON,))
+    assert mail_body(plan, NOW, Lang.EN).splitlines()[0] == (
+        "Changed: example.com.br, domain expires in 3 days (2026-11-30) "
+        "(was not checked: the RDAP server did not answer within the timeout)"
     )
 
 
@@ -323,14 +333,16 @@ def _telegram_of(count: int) -> str:
 
 
 def test_a_telegram_message_with_one_entry_more_than_fits_is_cut_at_a_whole_line() -> None:
-    # The most entries that fit whole, found by adding one at a time.
+    # The most entries that fit whole, found by adding one at a time; 4,000 characters hold
+    # fewer than 100 of these lines, so a message that is never cut fails instead of looping.
     fits = 1
     while "... and" not in _telegram_of(fits + 1):
         fits += 1
-    assert utf16_length(_telegram_of(fits)) <= TELEGRAM_CAP
+        assert fits < 100, "the message is never cut"
+    assert utf16_length(_telegram_of(fits)) <= 4_000
 
     cut = _telegram_of(fits + 1)
-    assert utf16_length(cut) <= TELEGRAM_CAP
+    assert utf16_length(cut) <= 4_000
     lines = cut.splitlines()
     assert all(line.startswith("New: ") for line in lines[2:-1])
     # The last line counts what was left out, so nothing goes missing without a word.
@@ -338,13 +350,36 @@ def test_a_telegram_message_with_one_entry_more_than_fits_is_cut_at_a_whole_line
     assert more is not None
     assert len(lines[2:-1]) + int(more[1]) == fits + 1
     # As many entries as fit are kept: the room left is less than one more line.
-    assert utf16_length(cut) > TELEGRAM_CAP - (utf16_length(lines[2]) + 1)
+    assert utf16_length(cut) > 4_000 - (utf16_length(lines[2]) + 1)
+
+
+def test_the_caps_are_under_the_limits_of_github_and_telegram() -> None:
+    # Written here, not imported, so a change to a cap fails a test (RF-11): GitHub takes
+    # 65,536 characters in an issue body or a comment, and Telegram 4,096 in a message.
+    assert (GITHUB_CAP, TELEGRAM_CAP) == (60_000, 4_000)
+
+
+@pytest.mark.parametrize(
+    ("cap", "lines"),
+    [
+        (12, ["H", "a1", "b2", "c3", "T"]),
+        (11, ["H", "a1", "+2", "T"]),
+        (10, ["H", "a1", "+2", "T"]),
+        (9, ["H", "a1", "+2", "T"]),
+        (8, ["H", "+3", "T"]),
+    ],
+)
+def test_a_message_is_cut_at_the_last_whole_item_that_fits(cap: int, lines: list[str]) -> None:
+    # Every whole text is 12 units: whole at 12; at 9 the cut text is exactly the cap.
+    text = _fit(["H"], ["a1", "b2", "c3"], ["T"], cap, lambda count: f"+{count}")
+    assert text.splitlines() == lines
+    assert utf16_length(text) <= cap
 
 
 def test_an_issue_body_over_the_cap_ends_with_the_count_left_out() -> None:
     view = _many(1000)
     body = issue_body(view, NOW, Lang.PT_BR)
-    assert utf16_length(body) <= GITHUB_CAP
+    assert utf16_length(body) <= 60_000
     lines = body.splitlines()
     items = [line for line in lines if line.startswith("- INVÁLIDO")]
     more = next(line for line in lines if line.startswith("- ... e mais "))
@@ -356,7 +391,7 @@ def test_an_issue_body_over_the_cap_ends_with_the_count_left_out() -> None:
 def test_a_comment_over_the_cap_is_cut_and_keeps_the_count() -> None:
     view = _many(1000)
     text = comment(Plan(tuple(Event(EventKind.NEW, f) for f in view), view), NOW, Lang.EN)
-    assert utf16_length(text) <= GITHUB_CAP
+    assert utf16_length(text) <= 60_000
     assert text.endswith("Now 1000 entries need attention.")
 
 
@@ -368,4 +403,4 @@ def test_the_cap_counts_utf16_code_units() -> None:
         for i in range(200)
     )
     text = telegram_text(Plan(tuple(Event(EventKind.NEW, f) for f in wide), wide), NOW, Lang.EN)
-    assert len(text) < utf16_length(text) <= TELEGRAM_CAP
+    assert len(text) < utf16_length(text) <= 4_000
