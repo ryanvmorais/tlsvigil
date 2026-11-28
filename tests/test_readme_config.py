@@ -6,15 +6,13 @@ and left in the README would greet that user with a configuration error. Each bl
 a file and read with :func:`tlsvigil.config.load_config`, the same function ``tlsvigil check``
 calls, and the two READMEs must list the same entries (only ``lang`` differs between them).
 Isolation: only the two READMEs are read and the files go to ``tmp_path``; no check runs, so
-nothing reaches the network. When the tests run from a tree without the READMEs (an sdist), they
-are skipped.
+nothing reaches the network. The tests run from a clone only (neither the sdist nor the wheel
+holds them), so a README that is missing or renamed fails them by its name.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-
-import pytest
 
 from tlsvigil.config import Channel, Config, SmtpSecurity, SmtpServer, load_config
 from tlsvigil.i18n import Lang
@@ -27,12 +25,6 @@ from tlsvigil.i18n import Lang
 _ROOT = Path(__file__).resolve().parents[1]
 _ENGLISH = _ROOT / "README.md"
 _PORTUGUESE = _ROOT / "README.pt-BR.md"
-
-# Both READMEs are needed for every test below, so the mark is shared.
-_needs_both = pytest.mark.skipif(
-    not (_ENGLISH.is_file() and _PORTUGUESE.is_file()),
-    reason="the two READMEs are not in this source tree",
-)
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +79,6 @@ def _load(readme: Path, tmp_path: Path) -> Config:
 # ---------------------------------------------------------------------------
 
 
-@_needs_both
 def test_the_english_example_loads_with_its_hosts_and_domains(tmp_path: Path) -> None:
     config = _load(_ENGLISH, tmp_path)
 
@@ -104,14 +95,12 @@ def test_the_english_example_loads_with_its_hosts_and_domains(tmp_path: Path) ->
     ]
 
 
-@_needs_both
 def test_the_portuguese_example_loads_in_portuguese(tmp_path: Path) -> None:
     config = _load(_PORTUGUESE, tmp_path)
 
     assert config.lang is Lang.PT_BR
 
 
-@_needs_both
 def test_both_examples_hold_the_same_entries(tmp_path: Path) -> None:
     english = _load(_ENGLISH, tmp_path)
     portuguese = _load(_PORTUGUESE, tmp_path)
@@ -122,7 +111,6 @@ def test_both_examples_hold_the_same_entries(tmp_path: Path) -> None:
     assert portuguese.notifications == english.notifications
 
 
-@_needs_both
 def test_the_english_example_turns_on_the_issue_and_keeps_the_smtp_server(tmp_path: Path) -> None:
     # The example lists one channel and keeps the [notifications.smtp] table of a channel not
     # listed, so a reader who copies it with --notify needs only the two GitHub variables.

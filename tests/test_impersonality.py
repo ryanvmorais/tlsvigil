@@ -7,9 +7,14 @@ license and the package metadata). The files written for an AI assistant (``CLAU
 commands only one person has. And no versioned file points at one machine: a personal folder, a
 Windows user folder, a rule that lives outside the repository, or the link of an AI session.
 
+Each pattern is also held to cases written here: one text each part of it must find, and a near
+miss it must let pass. The rules expect no match in the repository, and a pattern that finds
+nothing passes them too, so a word dropped from a pattern is caught by these cases only.
+
 Isolation: the tests ask ``git ls-files`` which files are versioned and read them as text, so
-nothing is created and nothing is written. When ``git`` is missing or the tests run from a source
-tree with no repository (an sdist), they are skipped.
+nothing is created and nothing is written. When ``git`` is missing or the tree has no ``.git``
+(an export of the repository), they are skipped; inside a clone, a failing ``git ls-files`` fails
+them.
 """
 
 from __future__ import annotations
@@ -78,14 +83,17 @@ def _versioned_files() -> list[str]:
     git = shutil.which("git")
     if git is None:
         pytest.skip("git is not installed")
+    # A worktree has a .git file, not a folder; either way the tree is a clone.
+    if not (_ROOT / ".git").exists():
+        pytest.skip("not a Git repository")
     result = subprocess.run(
         [git, "ls-files", "-z"],
         cwd=_ROOT,
         check=False,
         capture_output=True,
     )
-    if result.returncode != 0:
-        pytest.skip("not a Git repository")
+    # Inside a clone a failure is a fault to see, not a reason to skip: a skip would hide it.
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
     return [name for name in result.stdout.decode("utf-8").split("\0") if name]
 
 
@@ -153,3 +161,68 @@ def test_no_versioned_file_points_at_one_machine() -> None:
     # reach are read.
     assert {"CLAUDE.md", "README.md", "README.pt-BR.md"} <= set(names)
     assert found == []
+
+
+# ---------------------------------------------------------------------------
+# The patterns: one case per part, written here, and the near misses
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("pattern", "text"),
+    [
+        pytest.param(_NAME, "written by Ryan.", id="name"),
+        # Each personal command, in the order of the pattern; the two families by one member.
+        pytest.param(_PERSONAL_TOOLS, "run /idioma first", id="idioma"),
+        pytest.param(_PERSONAL_TOOLS, "run /spec first", id="spec"),
+        pytest.param(_PERSONAL_TOOLS, "run /estilo-arquivos first", id="estilo-arquivos"),
+        pytest.param(_PERSONAL_TOOLS, "run /fechar-sessao first", id="fechar-sessao"),
+        pytest.param(_PERSONAL_TOOLS, "run /revisar-dependabot first", id="revisar-dependabot"),
+        pytest.param(_PERSONAL_TOOLS, "run /nova-interface first", id="nova-interface"),
+        pytest.param(_PERSONAL_TOOLS, "run /stack first", id="stack"),
+        pytest.param(_PERSONAL_TOOLS, "run /novo-projeto first", id="novo-projeto"),
+        pytest.param(_PERSONAL_TOOLS, "run /preparar-release first", id="preparar-release"),
+        pytest.param(_PERSONAL_TOOLS, "run /qualidade-python first", id="qualidade-python"),
+        pytest.param(_PERSONAL_TOOLS, "run /qualidade first", id="qualidade"),
+        pytest.param(_PERSONAL_TOOLS, "run /limpar-branches first", id="limpar-branches"),
+        pytest.param(_PERSONAL_TOOLS, "run /enxugar-memoria first", id="enxugar-memoria"),
+        pytest.param(_PERSONAL_TOOLS, "run /auditoria-testes first", id="auditoria-family"),
+        pytest.param(_PERSONAL_TOOLS, "run /atualizar-docs first", id="atualizar-family"),
+        pytest.param(_PERSONAL_TOOLS, "then run /stack.", id="command-ends-a-sentence"),
+        # Each place on one machine, in the order of the pattern.
+        pytest.param(_MACHINE_ONLY, "see orientacoes-pessoais/notes.md", id="personal-folder"),
+        pytest.param(_MACHINE_ONLY, "see ~/.claude/rules.md", id="assistant-folder"),
+        pytest.param(_MACHINE_ONLY, r"see ~\.claude\rules.md", id="assistant-folder-backslash"),
+        pytest.param(_MACHINE_ONLY, r"see C:\Users\someone\notes", id="user-folder"),
+        pytest.param(_MACHINE_ONLY, "see c:/users/someone/notes", id="user-folder-slash"),
+        pytest.param(_MACHINE_ONLY, "como diz o CLAUDE.md global", id="claude-md-global"),
+        pytest.param(_MACHINE_ONLY, "as the global CLAUDE.md says", id="global-claude-md"),
+        pytest.param(_MACHINE_ONLY, "segue a regra global", id="regra-global"),
+        pytest.param(_MACHINE_ONLY, "https://claude.ai/artifact/abc", id="artifact-link"),
+        pytest.param(
+            _MACHINE_ONLY, "https://claude.ai/code/artifacts/abc", id="code-artifact-link"
+        ),
+    ],
+)
+def test_each_part_of_a_pattern_finds_its_case(pattern: re.Pattern[str], text: str) -> None:
+    assert pattern.search(text)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "text"),
+    [
+        pytest.param(_NAME, "github.com/ryanvmorais", id="name-in-a-url"),
+        pytest.param(_NAME, "Ryanair", id="name-inside-a-word"),
+        pytest.param(_PERSONAL_TOOLS, "read docs/stack.md", id="a-path-not-a-command"),
+        pytest.param(_PERSONAL_TOOLS, "read /stack.md", id="a-file-not-a-command"),
+        pytest.param(_PERSONAL_TOOLS, "read specs/README.md and /specs/", id="a-longer-word"),
+        pytest.param(_PERSONAL_TOOLS, "run /auditoria first", id="a-family-without-a-member"),
+        pytest.param(_PERSONAL_TOOLS, "open file:///stack", id="a-slash-before-the-slash"),
+        pytest.param(_MACHINE_ONLY, "edit .claude/hooks/validate.py", id="the-repository-folder"),
+        pytest.param(_MACHINE_ONLY, "see ~/.claudex", id="a-longer-folder"),
+        pytest.param(_MACHINE_ONLY, r"see C:\Program Files\Git", id="not-a-user-folder"),
+        pytest.param(_MACHINE_ONLY, "https://claude.ai/new", id="not-a-session-link"),
+    ],
+)
+def test_a_near_miss_is_let_pass(pattern: re.Pattern[str], text: str) -> None:
+    assert pattern.search(text) is None
