@@ -328,6 +328,16 @@ def _no_intermediate(ca: trustme.CA, now: datetime) -> tuple[trustme.LeafCert | 
     return _leaf(ca.create_child_ca(), now, valid_for=timedelta(days=30)), False, "localhost"
 
 
+def _untrusted_root_sent(
+    ca: trustme.CA, now: datetime
+) -> tuple[trustme.LeafCert | PemLeaf, bool, str]:
+    """Return a leaf of a CA the client does not trust, served with that CA's root (code 19)."""
+    other = trustme.CA()
+    leaf = _leaf(other, now, valid_for=timedelta(days=30))
+    chain = [blob.bytes() for blob in leaf.cert_chain_pems] + [other.cert_pem.bytes()]
+    return PemLeaf(chain, leaf.private_key_pem.bytes()), True, "localhost"
+
+
 @pytest.mark.parametrize(
     ("case", "reason"),
     [
@@ -338,6 +348,7 @@ def _no_intermediate(ca: trustme.CA, now: datetime) -> tuple[trustme.LeafCert | 
         pytest.param(_self_signed, InvalidReason.UNTRUSTED, id="self-signed"),
         pytest.param(_untrusted_ca, InvalidReason.UNTRUSTED, id="untrusted CA"),
         pytest.param(_no_intermediate, InvalidReason.UNTRUSTED, id="missing intermediate"),
+        pytest.param(_untrusted_root_sent, InvalidReason.UNTRUSTED, id="untrusted root sent"),
     ],
 )
 def test_a_failed_verification_is_invalid_with_its_reason(
@@ -372,6 +383,81 @@ def test_the_same_leaf_with_its_intermediate_verifies(
     result = check_certificate("localhost", server.port, context=client_context)
 
     assert result.outcome is Outcome.VERIFIED, result.message
+
+
+@pytest.mark.parametrize("partial_chain", [False, True], ids=["the check", "partial chain"])
+def test_an_intermediate_trusted_alone_is_not_an_anchor(
+    ca: trustme.CA, serve: Serve, partial_chain: bool
+) -> None:
+    # The client trusts the intermediate and not its root. The check refuses the chain (code 2);
+    # the same context with VERIFY_X509_PARTIAL_CHAIN, a 3.13 default the check clears, verifies
+    # it, which shows the chain itself is sound (ADR-2).
+    intermediate = ca.create_child_ca()
+    server = serve(_leaf(intermediate, _now(), valid_for=timedelta(days=30)))
+    context = create_context()
+    context.load_verify_locations(cadata=intermediate.cert_pem.bytes().decode())
+    if partial_chain:
+        context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+
+    result = check_certificate("localhost", server.port, context=context)
+
+    if partial_chain:
+        assert result.outcome is Outcome.VERIFIED, result.message
+    else:
+        assert result.outcome is Outcome.INVALID
+        assert result.reason is InvalidReason.UNTRUSTED, result.message
+
+
+# The reason of each verification code, written here in the order of the map in the check; 7
+# (CERT_SIGNATURE_FAILURE) is not in the map. A real handshake gives some of these codes only
+# (code 21 does not come from OpenSSL 3 here), so the map is driven through the error itself.
+VERIFY_CODES = [
+    (10, InvalidReason.EXPIRED),
+    (9, InvalidReason.NOT_YET_VALID),
+    (62, InvalidReason.HOSTNAME_MISMATCH),
+    (64, InvalidReason.HOSTNAME_MISMATCH),
+    (2, InvalidReason.UNTRUSTED),
+    (18, InvalidReason.UNTRUSTED),
+    (19, InvalidReason.UNTRUSTED),
+    (20, InvalidReason.UNTRUSTED),
+    (21, InvalidReason.UNTRUSTED),
+    (7, InvalidReason.OTHER),
+]
+# The text of the error itself, as the handshake writes it.
+VERIFY_FAILED = "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed (_ssl.c:1032)"
+
+
+@pytest.mark.parametrize(("code", "reason"), VERIFY_CODES)
+@pytest.mark.parametrize(
+    ("verify_message", "message"),
+    [
+        ("the text of the code", "the text of the code"),
+        ("", VERIFY_FAILED),  # no text for the code: the error's own text
+    ],
+    ids=["verify message", "no verify message"],
+)
+def test_each_verification_code_gives_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    client_context: ssl.SSLContext,
+    code: int,
+    reason: InvalidReason,
+    verify_message: str,
+    message: str,
+) -> None:
+    def refuse(self: ssl.SSLContext, sock: socket.socket, **kwargs: object) -> ssl.SSLSocket:
+        """Fail the handshake as OpenSSL does, with ``code``."""
+        error = ssl.SSLCertVerificationError(1, VERIFY_FAILED)
+        error.verify_code = code
+        error.verify_message = verify_message
+        raise error
+
+    with LocalServer("silent") as server:
+        monkeypatch.setattr(ssl.SSLContext, "wrap_socket", refuse)
+        result = check_certificate("127.0.0.1", server.port, now=_now(), context=client_context)
+
+    assert result.outcome is Outcome.INVALID
+    assert result.reason is reason
+    assert result.message == message
 
 
 # ---------------------------------------------------------------------------
@@ -447,6 +533,8 @@ def test_a_name_that_does_not_resolve_is_a_dns_error(
         pytest.param(
             OSError(errno.ENETUNREACH, "Network is unreachable"), ErrorKind.OTHER, id="other"
         ),
+        # A failure without text is named by its type, so the message is never empty.
+        pytest.param(OSError(), ErrorKind.OTHER, id="no text"),
     ],
 )
 def test_a_connection_that_fails_before_the_handshake_is_an_error(
@@ -465,17 +553,20 @@ def test_a_connection_that_fails_before_the_handshake_is_an_error(
     result = check_certificate("127.0.0.1", 443, now=_now(), context=client_context)
 
     _assert_error(result, kind)
+    assert result.message == (str(failure) or "OSError")
 
 
+@pytest.mark.parametrize("peer", [{}, None], ids=["no notAfter", "no certificate"])
 def test_a_peer_certificate_without_an_expiry_is_an_error(
     monkeypatch: pytest.MonkeyPatch,
     ca: trustme.CA,
     serve: Serve,
     client_context: ssl.SSLContext,
+    peer: dict[str, Any] | None,
 ) -> None:
     # A verified handshake always carries notAfter; the check reports its absence, never a date.
     server = serve(_leaf(ca, _now(), valid_for=timedelta(days=30)))
-    monkeypatch.setattr(ssl.SSLSocket, "getpeercert", lambda self, binary_form=False: {})
+    monkeypatch.setattr(ssl.SSLSocket, "getpeercert", lambda self, binary_form=False: peer)
 
     result = check_certificate("localhost", server.port, context=client_context)
 
@@ -532,6 +623,8 @@ BAD_ARGUMENTS: list[Any] = [
     pytest.param({"host": "https://localhost"}, "host", HostProblem.URL_OR_PATH, id="URL"),
     pytest.param({"host": "localhost/path"}, "host", HostProblem.URL_OR_PATH, id="path"),
     pytest.param({"host": "[::1]"}, "host", HostProblem.URL_OR_PATH, id="bracketed address"),
+    pytest.param({"host": "[::1"}, "host", HostProblem.URL_OR_PATH, id="opening bracket"),
+    pytest.param({"host": "::1]"}, "host", HostProblem.URL_OR_PATH, id="closing bracket"),
     pytest.param({"host": "user@localhost"}, "host", HostProblem.URL_OR_PATH, id="user info"),
     pytest.param(
         {"host": "localhost:443"}, "host", HostProblem.PORT_IN_HOST, id="port in the host"
@@ -595,4 +688,10 @@ def test_valid_arguments_reach_the_server(
 @pytest.mark.parametrize("host", ["::1", "2001:db8::1", "fe80::1"])
 def test_an_ipv6_address_is_a_valid_host(host: str) -> None:
     # Positive control for the ':' rule: an IPv6 address is the one host that may contain ':'.
-    validate_host(host, 443)
+    validate_host(host, 443)  # raises InvalidHost on a refusal
+
+
+@pytest.mark.parametrize("port", [1, 65535])
+def test_the_lowest_and_the_highest_port_are_valid(port: int) -> None:
+    # Positive control for "port 0" and "port 65536": each end of the range is one step inside.
+    validate_host("localhost", port)  # raises InvalidHost on a refusal

@@ -10,17 +10,21 @@ own (RNF-02, RNF-05).
 
 from __future__ import annotations
 
+import itertools
 import json
 import socket
 import ssl
 import threading
 import time
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Final
 
 import pytest
 
 from http_server import LocalHTTPServer, RecordedRequest, Route
+from tls_server import LocalServer
+from tlsvigil import https
 from tlsvigil.certificate import create_context
 from tlsvigil.https import Deadline, RequestError, Response, deadline_after, request
 
@@ -144,6 +148,29 @@ def test_a_redirect_is_returned_and_not_followed(
     assert [recorded.path for recorded in https_server.requests] == ["/old"]
 
 
+def test_the_query_is_sent_and_the_fragment_is_not(
+    https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    https_server.routes["/search?q=1"] = Route(200, b"found")
+
+    response = send(https_server, client_context, "/search?q=1#part")
+
+    assert response.body == b"found"
+    assert [recorded.path for recorded in https_server.requests] == ["/search?q=1"]
+
+
+def test_a_repeated_header_keeps_its_first_value(
+    https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    # The route's `Connection` goes out first, and the server's own `Connection: close` after it.
+    https_server.routes["/"] = Route(200, b"ok", {"Connection": "keep-alive"})
+
+    response = send(https_server, client_context)
+
+    assert response.headers["connection"] == "keep-alive"
+    assert response.body == b"ok"
+
+
 def test_a_body_of_exactly_the_cap_is_read_whole(
     https_server: LocalHTTPServer, client_context: ssl.SSLContext
 ) -> None:
@@ -176,8 +203,13 @@ def test_a_request_body_and_its_headers_arrive_as_sent(
         client_context,
         "/issues",
         method=method,
-        # The caller's `Connection` loses to the one the exchange always sends.
-        headers={"Content-Type": "application/json", "Connection": "keep-alive"},
+        # The caller's `Connection` and `Accept-Encoding` lose to the ones the exchange always
+        # sends.
+        headers={
+            "Content-Type": "application/json",
+            "Connection": "keep-alive",
+            "Accept-Encoding": "gzip",
+        },
         body=body,
     )
 
@@ -232,6 +264,57 @@ def test_a_deadline_already_passed_sends_nothing(
     # Positive control: the same request with a deadline ahead reaches the server.
     assert send(https_server, client_context).status == 200
     assert len(https_server.requests) == 1
+
+
+def test_a_server_that_never_answers_the_handshake_is_a_timeout(
+    client_context: ssl.SSLContext,
+) -> None:
+    # The handshake runs inside the request, under the time left on the deadline.
+    with LocalServer("silent") as server:
+        error = bounded_error(
+            lambda: request(
+                "GET",
+                f"https://{server.host}:{server.port}/",
+                cap=CAP,
+                deadline=deadline_after(0.3),
+                context=client_context,
+            ),
+            limit=3,
+        )
+
+    assert error.kind == "timeout"
+
+
+def test_each_step_of_the_exchange_gets_only_the_time_left(
+    monkeypatch: pytest.MonkeyPatch, https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    # The clock of the exchange only: the deadline is set at 0, the connection is opened at 1, the
+    # status line read at 2, and the first read of the body would start at 6, past 5 seconds.
+    https_server.routes["/"] = Route(200, b"ok")
+    ticks = itertools.chain([0.0, 1.0, 2.0], itertools.repeat(6.0))
+    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+
+    with pytest.raises(RequestError) as caught:
+        send(https_server, client_context, timeout=5)
+
+    assert caught.value.kind == "timeout"
+    assert caught.value.message == "the request took longer than 5 s"
+    assert len(https_server.requests) == 1  # sent; only its body was not read
+
+
+def test_a_deadline_runs_from_the_moment_it_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [100.0]
+    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    deadline = deadline_after(5)
+    clock[0] = 104.5
+    left = deadline.remaining()
+    clock[0] = 105.0
+
+    assert deadline == Deadline(105.0, 5)
+    assert left == 0.5
+    with pytest.raises(RequestError, match=r"^the request took longer than 5 s$"):
+        deadline.remaining()  # exactly at the deadline, no time is left
 
 
 def test_a_body_that_never_ends_is_too_large(
@@ -292,3 +375,107 @@ def test_a_closed_port_is_refused(client_context: ssl.SSLContext) -> None:
         )
 
     assert caught.value.kind == "refused"
+
+
+def _record_connect(monkeypatch: pytest.MonkeyPatch, failure: OSError) -> list[object]:
+    """
+    Replace the connection with one that records its address and fails with ``failure``.
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): Undoes the replacement when the test ends.
+        failure (OSError): What the connection raises.
+
+    Returns:
+        list[object]: The address of every connection asked for, in order.
+    """
+    addresses: list[object] = []
+
+    def connect(address: object, *args: object, **kwargs: object) -> socket.socket:
+        """Record the address, then fail the way the connection would."""
+        addresses.append(address)
+        raise failure
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    return addresses
+
+
+@pytest.mark.parametrize(
+    ("url", "address"),
+    [
+        ("https://127.0.0.1/", ("127.0.0.1", 443)),
+        ("https://127.0.0.1:8443/", ("127.0.0.1", 8443)),
+        ("https://127.0.0.1:0/", ("127.0.0.1", 0)),  # port 0 is not 443
+    ],
+)
+def test_the_port_is_443_unless_the_url_names_one(
+    monkeypatch: pytest.MonkeyPatch, client_context: ssl.SSLContext, url: str, address: object
+) -> None:
+    addresses = _record_connect(monkeypatch, ConnectionRefusedError("refused"))
+
+    with pytest.raises(RequestError):
+        request("GET", url, cap=CAP, deadline=deadline_after(TIMEOUT), context=client_context)
+
+    assert addresses == [address]
+
+
+@pytest.mark.parametrize(
+    ("failure", "kind", "message"),
+    [
+        (socket.gaierror(socket.EAI_NONAME, "Name or service not known"), "dns", None),
+        (ConnectionRefusedError(61, "Connection refused"), "refused", None),
+        (TimeoutError("timed out"), "timeout", None),
+        (ssl.SSLError(1, "[SSL] wrong version number"), "tls", None),
+        (OSError(51, "Network is unreachable"), "other", None),
+        # A failure without text is named by its type, so the message is never empty.
+        (OSError(), "other", "OSError"),
+    ],
+    ids=["dns", "refused", "timeout", "tls", "other", "no text"],
+)
+def test_each_failure_to_connect_has_its_kind_and_its_text(
+    monkeypatch: pytest.MonkeyPatch,
+    client_context: ssl.SSLContext,
+    failure: OSError,
+    kind: str,
+    message: str | None,
+) -> None:
+    _record_connect(monkeypatch, failure)
+
+    with pytest.raises(RequestError) as caught:
+        request(
+            "GET",
+            "https://127.0.0.1:8443/",
+            cap=CAP,
+            deadline=deadline_after(TIMEOUT),
+            context=client_context,
+        )
+
+    assert caught.value.kind == kind
+    assert caught.value.message == (message or str(failure))
+
+
+def test_a_port_out_of_range_is_another_error(client_context: ssl.SSLContext) -> None:
+    # urllib raises ValueError for the port; the exchange turns it into a RequestError.
+    with pytest.raises(RequestError) as caught:
+        request(
+            "GET",
+            "https://127.0.0.1:99999/",
+            cap=CAP,
+            deadline=deadline_after(TIMEOUT),
+            context=client_context,
+        )
+
+    assert caught.value.kind == "other"
+    assert caught.value.message == "Port out of range 0-65535"
+
+
+def test_an_answer_http_client_cannot_parse_is_another_error(
+    https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    # http.client refuses an answer with more than 100 headers: an HTTPException, not an OSError.
+    https_server.routes["/"] = Route(200, b"", {f"X-Header-{n}": "v" for n in range(101)})
+
+    with pytest.raises(RequestError) as caught:
+        send(https_server, client_context)
+
+    assert caught.value.kind == "other"
+    assert caught.value.message == "got more than 100 headers"
