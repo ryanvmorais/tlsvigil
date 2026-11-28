@@ -87,7 +87,8 @@ src/tlsvigil/       # the package: __main__.py (python -m tlsvigil),
                     #   i18n.py (the two languages: the catalogue, translate() and plural())
                     #   certificate.py (the verified TLS check, its result type and classify()),
                     #   rdap.py (the domain check: IANA bootstrap, RdapClient, its redirects)
-                    #   https.py (request(): one bounded HTTPS exchange, any status, no redirect)
+                    #   https.py (request(): one bounded HTTPS exchange, any status, no redirect;
+                    #     open_connection(): every address of a name under one deadline)
                     #   environment.py (the channels' variables → settings; the Redactor)
                     #   alerts.py (findings(), plan(): what a channel hears; the reminder days)
                     #   state.py (the state file: load_state(), save_state(), reset_for())
@@ -104,7 +105,8 @@ tests/              # pytest; the CLI is driven through main(argv), and the docs
   conftest.py       # installs the network guard (autouse) and the CA and local-server fixtures
   network_guard.py  # resolve and connect on loopback only (older lookups too); else the test fails
   tls_server.py     # LocalServer: a TLS, silent or plain-text server on 127.0.0.1 and ::1
-  http_server.py    # LocalHTTPServer: HTTPS routes (fixed, silent, drip, endless, handled)
+  http_server.py    # LocalHTTPServer: HTTPS routes (fixed, silent, drip, drip_head, interim,
+                    #   endless, handled)
   fake_apis.py      # FakeGitHub and FakeTelegram: state in memory, headers and token checked
   smtp_server.py    # LocalSMTPServer: TLS or STARTTLS, AUTH, the commands recorded, misbehaving modes
   data/rdap/        # the hand-written RDAP answers the tests read and serve
@@ -140,8 +142,8 @@ for word.
 | `pyproject.toml` (`dependencies`, the README rewrite for PyPI) | spec `001` (ADR-1 and the packaging decisions) |
 | `src/tlsvigil/certificate.py` | spec `002` (ADR-2 on the explicit context, ADR-3 on the reasons) |
 | `src/tlsvigil/rdap.py` | spec `003` (ADR-2 on `http.client`, ADR-3 on the deadline, ADR-4 on the size caps, ADR-5 on redirects) |
-| `src/tlsvigil/https.py` | spec `005` (ADR-1) and spec `003` (ADR-3, ADR-4); the read loop never calls `settimeout` after the body ends |
-| `tests/conftest.py`, `tests/network_guard.py`, `tests/tls_server.py` | spec `002` (ADR-4, ADR-5 and deviation 7 on `::1`) |
+| `src/tlsvigil/https.py` | spec `005` (ADR-1) and spec `003` (ADR-3, ADR-4, deviation 9); every read of the socket, the headers included, goes through `_DeadlineReader`, and every connection through `open_connection` (spec `002`, deviation 8) |
+| `tests/conftest.py`, `tests/network_guard.py`, `tests/tls_server.py` | spec `002` (ADR-4, ADR-5, deviation 7 on `::1` and deviation 8 on `slow_addresses`) |
 | `tests/http_server.py`, `tests/data/rdap/` | spec `003` (ADR-7 and deviation 3 on the routes); spec `005` (RF-14) for `POST`, `PATCH` and `Route.handled` |
 | `src/tlsvigil/alerts.py` (a status, an event, a reminder day) | spec `005` (RF-04 to RF-06, ADR-8; the two tables of "Findings and events") |
 | `src/tlsvigil/state.py` (a field, the version, the write) | spec `005` (RF-07, ADR-2); `tests/test_state.py` lists the fields a saved file may hold |

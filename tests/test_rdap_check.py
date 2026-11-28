@@ -508,17 +508,17 @@ def test_a_refused_connection_is_refused(
     make_client: Callable[..., RdapClient],
 ) -> None:
     """Injected: a real refusal takes about two seconds on Windows, and test_https.py has one."""
-    connect = socket.create_connection
+    connect = socket.socket.connect
     refused: list[object] = []
 
-    def refuse_the_registry(address: Any, *args: Any, **kwargs: Any) -> socket.socket:
+    def refuse_the_registry(self: socket.socket, address: Any) -> None:
         """Refuse the registry's port as a closed port does; delegate the bootstrap."""
         if address == ("127.0.0.1", 9):
             refused.append(address)
             raise ConnectionRefusedError(61, "Connection refused")
-        return connect(address, *args, **kwargs)
+        connect(self, address)
 
-    monkeypatch.setattr(socket, "create_connection", refuse_the_registry)
+    monkeypatch.setattr(socket.socket, "connect", refuse_the_registry)
     serve_bootstrap(https_server, f"https://127.0.0.1:9{BASE_PATH}")
 
     result = make_client().check_domain("example.com", now=NOW)
@@ -551,7 +551,7 @@ def test_a_server_slower_than_the_timeout_is_a_timeout(
     assert time.monotonic() - started < 2
 
 
-def test_a_deadline_that_passes_before_the_body_is_read_is_a_timeout(
+def test_a_deadline_that_passes_once_the_request_is_sent_is_a_timeout(
     monkeypatch: pytest.MonkeyPatch,
     registry: LocalHTTPServer,
     make_client: Callable[..., RdapClient],
@@ -559,16 +559,26 @@ def test_a_deadline_that_passes_before_the_body_is_read_is_a_timeout(
     registry.routes[DOMAIN_PATH] = rdap_answer("example.com")
     client = make_client()
     client.check_domain("example.org", now=NOW)  # the bootstrap, on the real clock
-    # The clock of the exchange only: the deadline is set at 0, the connection is opened at 1, the
-    # status line read at 2, and the first read of the body would start at 6, past 5 seconds.
-    ticks = itertools.chain([0.0, 1.0, 2.0], itertools.repeat(6.0))
-    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    # The clock of the exchange only: it stands at 0 until the request is sent, then jumps to 6,
+    # past the 5 seconds, before the first read of the answer.
+    clock = [0.0]
+    sent: list[bytes] = []
+    real_sendall = ssl.SSLSocket.sendall
+
+    def send_then_wait(self: ssl.SSLSocket, data: Any, flags: int = 0) -> None:
+        """Send, then move the clock past the deadline."""
+        real_sendall(self, data, flags)
+        sent.append(bytes(data))
+        clock[0] = 6.0
+
+    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(ssl.SSLSocket, "sendall", send_then_wait)
 
     result = client.check_domain("example.com", now=NOW)
 
     assert_error(result, ErrorKind.TIMEOUT)
     assert result.message == f"the request took longer than {TIMEOUT} s"
-    assert len(requests_to(registry, DOMAIN_PATH)) == 1  # sent; only its body was not read
+    assert f"GET {DOMAIN_PATH} ".encode() in b"".join(sent)  # sent; only its answer was not read
 
 
 def test_a_registry_the_client_does_not_trust_is_a_tls_error(

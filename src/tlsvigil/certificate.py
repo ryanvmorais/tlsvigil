@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
+from tlsvigil.https import deadline_after, open_connection
+
 __all__ = [
     "CertificateResult",
     "ErrorKind",
@@ -368,8 +370,9 @@ def check_certificate(
         host (str): A DNS name or an IP address, without scheme, path, brackets or port. It is
             sent as the SNI name and matched against the certificate's alternative names.
         port (int): The TCP port, from ``1`` to ``65535``.
-        timeout (float): Seconds for the connection and for each step of the handshake, a
-            finite number greater than ``0`` (ADR-6).
+        timeout (float): Seconds for the whole check, the connection to every address tried and
+            the handshake, a finite number greater than ``0``; name resolution keeps the system
+            resolver's own timeout (ADR-6, deviation 8).
         now (datetime | None): The time to count the days left from, aware; ``None`` means the
             current time. The verification itself always uses the system clock.
         context (ssl.SSLContext | None): The client context; ``None`` means
@@ -395,7 +398,9 @@ def check_certificate(
         )
 
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
+        # Every address tried and the handshake share one deadline (deviation 8); the socket
+        # comes back with the time left as its timeout.
+        sock = open_connection(host, port, deadline_after(timeout))
     except socket.gaierror as exc:
         return error(ErrorKind.DNS, exc)
     except ConnectionRefusedError as exc:
@@ -407,7 +412,7 @@ def check_certificate(
 
     with sock:
         try:
-            # The handshake runs inside wrap_socket, under the socket's timeout (ADR-6).
+            # The handshake runs inside wrap_socket, bounded as a whole by the socket's timeout.
             with context.wrap_socket(sock, server_hostname=host) as tls:
                 cert = tls.getpeercert()
         except ssl.SSLCertVerificationError as exc:

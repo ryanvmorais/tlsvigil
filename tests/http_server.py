@@ -3,14 +3,14 @@ A small HTTPS server on the loopback interface for the RDAP, exchange and channe
 
 :class:`LocalHTTPServer` listens on a free port of ``127.0.0.1`` and answers each path with the
 :class:`Route` a test gave it: a fixed status, headers and body (a redirect is one of these), one
-of three misbehaving answers (``silent``, ``drip`` and ``endless``) that a client must bound with
-its timeout and its size cap, or a ``handler`` that computes the answer from the request, as the
-fake APIs of spec 005 do. A path without a route answers ``404``. ``GET``, ``POST`` and ``PATCH``
-are answered alike, and the body of a request is recorded with it. Each connection is
-wrapped in TLS in its own request thread, so a client that rejects the certificate never blocks
-the server, and every thread records its exceptions instead of raising them, as
-:class:`~tls_server.LocalServer` does (spec 003, RF-08 and ADR-7). One request is answered per
-connection (``Connection: close``), as the RDAP client asks.
+of the misbehaving answers (``silent``, ``drip``, ``drip_head``, ``interim`` and ``endless``) that
+a client must bound with its deadline and its size cap, or a ``handler`` that computes the answer
+from the request, as the fake APIs of spec 005 do. A path without a route answers ``404``.
+``GET``, ``POST`` and ``PATCH`` are answered alike, and the body of a request is recorded with it.
+Each connection is wrapped in TLS in its own request thread, so a client that rejects the
+certificate never blocks the server, and every thread records its exceptions instead of raising
+them, as :class:`~tls_server.LocalServer` does (spec 003, RF-08 and ADR-7). One request is
+answered per connection (``Connection: close``), as the RDAP client asks.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ _ENDLESS_CHUNK = b" " * 65_536
 # The media type of an RDAP answer (RFC 9083), sent by the routes that make up their own headers.
 _RDAP_JSON = "application/rdap+json"
 
-RouteKind = Literal["fixed", "silent", "drip", "endless", "handler"]
+RouteKind = Literal["fixed", "silent", "drip", "drip_head", "interim", "endless", "handler"]
 
 # ---------------------------------------------------------------------------
 # Routes and recorded requests
@@ -59,7 +59,8 @@ class Route:
         headers (Mapping[str, str]): Extra headers of a fixed answer. A ``Content-Length`` given
             here replaces the real one, so a test can announce a body larger than it sends.
         kind (RouteKind): ``fixed``, one of the misbehaving answers, or ``handler``.
-        interval (float): The seconds between two bytes of the ``drip`` kind.
+        interval (float): The seconds between two bytes of the ``drip`` and ``drip_head`` kinds,
+            and between two interim answers of the ``interim`` kind.
         handler (Callable[[RecordedRequest], Route] | None): The function of the ``handler``
             kind, which gives the route to answer a request with; ``None`` for the other kinds.
     """
@@ -108,6 +109,36 @@ class Route:
             Route: The dripping answer.
         """
         return cls(kind="drip", interval=byte_interval)
+
+    @classmethod
+    def drip_head(cls, byte_interval: float) -> Route:
+        """
+        Build an answer that sends its status line, then one byte of a header at a time, forever.
+
+        Args:
+            byte_interval (float): The seconds between two bytes. :mod:`http.client` reads the
+                headers in one call, so only a deadline set before each read of the socket ends
+                it.
+
+        Returns:
+            Route: The answer whose headers never end.
+        """
+        return cls(kind="drip_head", interval=byte_interval)
+
+    @classmethod
+    def interim(cls, interval: float) -> Route:
+        """
+        Build an answer that sends one ``100 Continue`` after another, forever.
+
+        Args:
+            interval (float): The seconds between two interim answers, each one complete; before
+                3.15, :mod:`http.client` skips any number of them while it waits for the final
+                status.
+
+        Returns:
+            Route: The answer whose final status never comes.
+        """
+        return cls(kind="interim", interval=interval)
 
     @classmethod
     def endless(cls) -> Route:
@@ -256,7 +287,7 @@ class LocalHTTPServer:
             exc (BaseException | None): Unused.
             traceback (TracebackType | None): Unused.
         """
-        self.stopped.set()  # first, so `silent` and `drip` threads return
+        self.stopped.set()  # first, so the `silent`, `drip` and `interim` threads return
         if self._server is not None:
             self._server.shutdown()
             self._server.server_close()  # closes the listener and joins the request threads
@@ -378,6 +409,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self._send_head(200, {"Content-Type": _RDAP_JSON}, None)
                 while not harness.stopped.wait(route.interval):
                     self.wfile.write(b" ")
+            case "drip_head":
+                self.wfile.write(b"HTTP/1.1 200 OK\r\nX-Drip: ")
+                while not harness.stopped.wait(route.interval):
+                    self.wfile.write(b"a")
+            case "interim":
+                while not harness.stopped.wait(route.interval):
+                    self.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n")
             case "endless":
                 self._send_head(200, {"Content-Type": _RDAP_JSON}, None)
                 while not harness.stopped.is_set():

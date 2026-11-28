@@ -7,16 +7,19 @@ the test with ``trustme`` (spec 002, ADR-4), ``serve`` starts a :class:`~tls_ser
 on ``127.0.0.1`` for one of them, and ``client_context`` is the context of the check with the test
 CA added as a trust anchor. ``https_server`` is a :class:`~http_server.LocalHTTPServer` on
 ``127.0.0.1`` with a leaf from the same CA, the registry and bootstrap host of the RDAP tests
-(spec 003, ADR-7).
+(spec 003, ADR-7). ``slow_addresses`` gives every name three addresses that fail slowly on a fake
+clock, so a test can see a deadline shared by the addresses of a name.
 """
 
 from __future__ import annotations
 
 import itertools
+import socket
 import ssl
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import trustme
@@ -25,6 +28,7 @@ from certs import PemLeaf
 from http_server import LocalHTTPServer
 from network_guard import NetworkGuard, install
 from tls_server import LocalServer
+from tlsvigil import https
 from tlsvigil.certificate import create_context
 
 # What `serve` accepts: a trustme leaf, or one of the certificates of `certs.py`.
@@ -195,3 +199,43 @@ def https_server(https_context: ssl.SSLContext) -> Iterator[LocalHTTPServer]:
     """
     with LocalHTTPServer(https_context) as server:
         yield server
+
+
+@pytest.fixture
+def slow_addresses(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:
+    """
+    Resolve every name to three addresses whose connections fail slowly, on a fake clock.
+
+    The clock of the deadlines (:mod:`tlsvigil.https`) stands at ``0`` and only the connections
+    move it: the first refuses after 1 s, and every later one uses all of its timeout, then times
+    out. Nothing is connected for real, so a deadline over the whole connection gives the second
+    address only what the first left, and the third none (spec 002, deviation 8).
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): Undoes the replacements when the test ends.
+
+    Returns:
+        list[float | None]: The timeout of the socket at each connection, in order.
+    """
+    clock = [0.0]
+    given: list[float | None] = []
+    info = (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", 8443))
+
+    def resolve(*args: object, **kwargs: object) -> list[object]:
+        """Resolve any name to the three addresses."""
+        return [info] * 3
+
+    def connect(self: socket.socket, address: object) -> None:
+        """Record the timeout, spend time on the clock, then fail."""
+        timeout = self.gettimeout()
+        given.append(timeout)
+        if len(given) == 1:
+            clock[0] += 1.0
+            raise ConnectionRefusedError(61, "Connection refused")
+        clock[0] += timeout or 0.0
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(https, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    return given

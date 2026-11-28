@@ -10,6 +10,7 @@ interface; the network guard is active as in every test.
 from __future__ import annotations
 
 import http.client
+import socket
 import ssl
 import time
 
@@ -286,6 +287,59 @@ def test_a_drip_route_sends_one_byte_at_a_time(
     assert response.getheader("Connection") == "close"
     assert received == b"   "
     assert elapsed >= 0.1  # three bytes, about 0.05 s apart: they were not sent together
+
+
+def _read_raw(server: LocalHTTPServer, context: ssl.SSLContext, path: str, size: int) -> bytes:
+    """
+    Send a ``GET`` over a bare TLS socket and read the first ``size`` bytes of the answer.
+
+    :mod:`http.client` would wait for the end of the headers, which these routes never send.
+
+    Args:
+        server (LocalHTTPServer): The running server.
+        context (ssl.SSLContext): The client context.
+        path (str): The path to ask.
+        size (int): How many bytes to read.
+
+    Returns:
+        bytes: The first ``size`` bytes, as they came.
+    """
+    with (
+        socket.create_connection((server.host, server.port), timeout=_TIMEOUT) as sock,
+        context.wrap_socket(sock, server_hostname=server.host) as tls,
+    ):
+        tls.sendall(f"GET {path} HTTP/1.1\r\nHost: {server.host}\r\n\r\n".encode())
+        received = b""
+        while len(received) < size:
+            chunk = tls.recv(size - len(received))
+            assert chunk, "the route ended"
+            received += chunk
+        return received
+
+
+def test_a_drip_head_route_never_ends_its_headers(
+    https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    https_server.routes["/drip-head"] = Route.drip_head(0.05)
+    head = b"HTTP/1.1 200 OK\r\nX-Drip: "
+
+    started = time.monotonic()
+    received = _read_raw(https_server, client_context, "/drip-head", len(head) + 3)
+    elapsed = time.monotonic() - started
+
+    assert received == head + b"aaa"
+    assert elapsed >= 0.1  # three bytes, about 0.05 s apart: they were not sent together
+
+
+def test_an_interim_route_sends_one_continue_after_another(
+    https_server: LocalHTTPServer, client_context: ssl.SSLContext
+) -> None:
+    https_server.routes["/interim"] = Route.interim(0.05)
+    interim = b"HTTP/1.1 100 Continue\r\n\r\n"
+
+    received = _read_raw(https_server, client_context, "/interim", 3 * len(interim))
+
+    assert received == 3 * interim
 
 
 def test_an_endless_route_sends_past_any_cap_without_a_content_length(

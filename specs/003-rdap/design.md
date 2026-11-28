@@ -489,6 +489,16 @@ domain object, and the `.br` and `.com` answers carry it.
    close of the connection), so the loop runs while the answer is open instead of until an empty
    read, and the timeout of the socket is never set on a closed one. The messages of `404` and
    `429` carry the code as well (`HTTP 404: …`), like the `http` kind.
+9. **ADR-3: the deadline bounds the headers and every address too.** The trade-off of ADR-3 left
+   the status line and the headers to one call of `http.client`, which reads the socket as many
+   times as they need, each with the whole timeout again; before Python 3.15 it also skips any
+   number of `100 Continue` answers. `https.py` (spec `005`, ADR-1) now reads every answer
+   through a reader that sets the time left before each read of the socket, the status line, the
+   headers, the interim answers and the body alike, and connects through `open_connection`,
+   which gives each address of the name only the time left (spec `002`, deviation 8). The tests
+   add two routes to `LocalHTTPServer`, `drip_head` (a header sent one byte at a time) and
+   `interim` (one `100 Continue` after another), and inject a refused connection at
+   `socket.socket.connect`.
 
 ## Implementation notes
 
