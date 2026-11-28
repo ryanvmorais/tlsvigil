@@ -587,8 +587,7 @@ def test_a_line_is_read_across_reads_of_the_socket_up_to_the_cap(
     deadline = _ScriptedDeadline([5.0] * 20)
     raw = _Chunks(chunks, deadline)
     session = mail._Bounded.__new__(mail._Bounded)
-    # The session reads only `remaining` of its deadline; the script stands for it.
-    session.deadline = deadline  # type: ignore[assignment]
+    session.deadline = deadline  # type: ignore[assignment]  # it reads only `remaining`
     session.sock = None
     session.file = io.BufferedReader(raw, buffer_size=16_384)
 
