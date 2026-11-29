@@ -254,6 +254,15 @@ alone it needs no secret: the issue is written with the workflow's own token.
 
 ### Start from the template
 
+<!-- Absolute URLs: the PyPI rewrite in pyproject.toml covers only Markdown images. -->
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-issue-still.png">
+  <img alt="Four steps on GitHub: a repository created from tlsvigil-template, a commit that adds two hosts to tlsvigil.toml, the check that the commit started, and the issue github-actions opened for the two invalid certificates" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-issue-demo.gif">
+</picture>
+
+*Screenshots of a repository made from the template, listing two test hosts of
+[badssl.com](https://badssl.com/) whose certificates fail verification on purpose.*
+
 The [tlsvigil-template](https://github.com/ryanvmorais/tlsvigil-template) repository holds a
 `tlsvigil.toml`, the daily workflow and a Dependabot file that proposes each new release of
 TLSVigil.
