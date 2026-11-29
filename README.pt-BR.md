@@ -262,6 +262,15 @@ canal `github` ela não precisa de segredo nenhum: a issue é escrita com o toke
 
 ### Comece pelo modelo
 
+<!-- URLs absolutas: a reescrita do PyPI no pyproject.toml só cobre imagens em Markdown. -->
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-issue-still-pt-br.png">
+  <img alt="Quatro passos no GitHub: um repositório criado a partir do tlsvigil-template, um commit que acrescenta dois hosts ao tlsvigil.toml, a verificação que o commit disparou e a issue que o github-actions abriu para os dois certificados inválidos" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-issue-demo-pt-br.gif">
+</picture>
+
+*Prints de um repositório criado a partir do modelo, com dois hosts de teste do
+[badssl.com](https://badssl.com/), cujos certificados falham na verificação de propósito.*
+
 O repositório [tlsvigil-template](https://github.com/ryanvmorais/tlsvigil-template) traz um
 `tlsvigil.toml`, o workflow diário e um arquivo do Dependabot que propõe cada release nova do
 TLSVigil.
