@@ -15,6 +15,14 @@
 a GitHub Action that warn you, before it happens, that the certificate of your site or the
 registration of your domain is about to expire.**
 
+![A terminal showing tlsvigil.toml and a run of tlsvigil check: one certificate OK, one EXPIRING in 9 days and one INVALID because it expired; one domain OK and one EXPIRING in 21 days; then exit code 1](docs/images/tlsvigil-tls-certificate-expiry-check-terminal-demo.svg)
+
+*A real run of `tlsvigil check` against local servers: each host presents a certificate with an
+invented expiry and a local RDAP registry answers for the domains, so the names are documentation
+names and the dates count from the day of the recording. The commands are typed for the
+recording. The recording is [`docs/demo/check.cast`](docs/demo/check.cast), made by
+[`docs/demo/build_demo.py`](docs/demo/build_demo.py); play it with `asciinema play`.*
+
 An expired certificate takes a site down with a browser warning that sends visitors away, and an
 expired domain takes the site and its mail down together. Let's Encrypt stopped sending expiry
 reminder e-mails in June 2025, and certificates are getting shorter lives every year, so the
