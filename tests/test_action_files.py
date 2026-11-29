@@ -56,12 +56,10 @@ _USES = re.compile(r"^\s*(?:-\s+)?uses:")
 _RESTORE = "actions/cache/restore@"
 _SAVE = "actions/cache/save@"
 
-# This Action, as the template names it: until the first release it pins a commit of main, then
-# the commit of a release and its tag (ADR-7).
+# This Action, as the template names it: the commit of a release and its tag (ADR-7). Before
+# 1.0.0 it pinned a commit of main; a release exists now, so a pin never goes back to one.
 _OWN = "ryanvmorais/tlsvigil"
-_SELF = re.compile(
-    r"^\s*(?:-\s+)?uses:\s+" + re.escape(_OWN) + r"@[0-9a-f]{40} # (?:main|v\d+(?:\.\d+)*)$"
-)
+_SELF = re.compile(r"^\s*(?:-\s+)?uses:\s+" + re.escape(_OWN) + r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 
 # A commented channel input of the template: its name and the secret it reads.
 _OFFERED = re.compile(r"^\s*#\s+([a-z-]+): \$\{\{ secrets\.([A-Z_]+) \}\}$", re.MULTILINE)

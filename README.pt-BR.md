@@ -304,7 +304,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run TLSVigil
-        uses: ryanvmorais/tlsvigil@53074840765369bed99ee67d6ce18967bff6ee20 # main
+        uses: ryanvmorais/tlsvigil@e35ac469d6afa4d25cf80fcb3a5c987efbec8d6f # v1.0.0
         # Telegram or e-mail: add the secrets (Settings → Secrets and variables → Actions), add the
         # channel to tlsvigil.toml and uncomment its lines.
         # with:
