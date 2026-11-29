@@ -13,6 +13,15 @@
 ferramenta de linha de comando e uma GitHub Action que avisam, antes que aconteça, que o
 certificado do seu site ou o registro do seu domínio está para vencer.**
 
+![Um terminal mostrando o tlsvigil.toml e uma execução do tlsvigil check: um certificado OK, um EXPIRING em 9 dias e um INVALID porque venceu; um domínio OK e um EXPIRING em 21 dias; depois o código de saída 1](docs/images/tlsvigil-tls-certificate-expiry-check-terminal-demo.svg)
+
+*Uma execução real do `tlsvigil check` contra servidores locais: cada host apresenta um
+certificado com vencimento inventado e um registro RDAP local responde pelos domínios, então os
+nomes são de documentação e as datas contam a partir do dia da gravação. A saída está em inglês, o
+idioma padrão (`--lang pt-BR` a traduz), e os comandos foram digitados para a gravação. A gravação
+é o [`docs/demo/check.cast`](docs/demo/check.cast), feito pelo
+[`docs/demo/build_demo.py`](docs/demo/build_demo.py); rode-a com `asciinema play`.*
+
 Um certificado vencido derruba o site com um alerta do navegador que espanta o visitante, e um
 domínio vencido derruba o site e o e-mail juntos. O Let's Encrypt parou de mandar e-mails de aviso
 de vencimento em junho de 2025, e os certificados ficam mais curtos a cada ano, então a renovação
