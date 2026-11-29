@@ -11,6 +11,11 @@ contains all six.
 
 ## [Unreleased]
 
+### Added
+
+- A license for the template repository's files, [MIT No Attribution](template/LICENSE), so a
+  repository made from the template can use, change or delete them with no notice to keep.
+
 ## [1.0.0] - 2026-11-28
 
 The first release.

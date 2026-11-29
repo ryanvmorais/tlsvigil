@@ -125,7 +125,7 @@ scripts/            # check-package.py: the sdist, the wheel and the PyPI README
                     #   templates
 action.yml          # the composite Action: restore the state, run action.py, save the state
 template/           # the template repository's files: tlsvigil.toml, the daily workflow pinned
-                    #   to this Action, Dependabot, README.md and README.pt-BR.md
+                    #   to this Action, Dependabot, README.md, README.pt-BR.md and LICENSE (MIT-0)
 uv.lock             # never edit by hand (generated; a hook blocks it)
 ```
 

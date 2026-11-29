@@ -56,8 +56,13 @@ script pode testar.
 
 ## Início rápido
 
-Instale o comando com o [pipx](https://pipx.pypa.io/) ou o [uv](https://docs.astral.sh/uv/); ele
-precisa do Python 3.12 ou mais novo.
+**No GitHub Actions, sem instalar nada:** crie um repositório a partir do
+[tlsvigil-template](https://github.com/ryanvmorais/tlsvigil-template) (**Use this template**),
+liste seus hosts e domínios no `tlsvigil.toml` dele, e a verificação diária roda lá
+([os quatro passos](#comece-pelo-modelo)).
+
+**Na sua máquina:** instale o comando com o [pipx](https://pipx.pypa.io/) ou o
+[uv](https://docs.astral.sh/uv/); ele precisa do Python 3.12 ou mais novo.
 
 ```bash
 # Instale o comando (ou: uv tool install tlsvigil)
@@ -460,4 +465,6 @@ uma vulnerabilidade no próprio TLSVigil, use o canal privado descrito no
 
 ## Licença
 
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE). Os arquivos do repositório-modelo estão sob a
+[MIT No Attribution](template/LICENSE), então um repositório criado a partir dele não precisa manter
+aviso nenhum.

@@ -53,3 +53,8 @@ sempre quer dizer que a própria verificação precisa de você.
 
 Todas as chaves do `tlsvigil.toml`, as entradas da Action e a linha de comando estão documentadas
 no [README do TLSVigil](https://github.com/ryanvmorais/tlsvigil/blob/main/README.pt-BR.md).
+
+## Licença
+
+[MIT No Attribution](LICENSE): use, mude ou apague estes arquivos como quiser, sem aviso nenhum a
+manter.
