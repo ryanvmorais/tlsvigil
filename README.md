@@ -58,8 +58,13 @@ an exit code a script can test.
 
 ## Quick start
 
-Install the command with [pipx](https://pipx.pypa.io/) or [uv](https://docs.astral.sh/uv/); it
-needs Python 3.12 or later.
+**On GitHub Actions, with nothing to install:** create a repository from
+[tlsvigil-template](https://github.com/ryanvmorais/tlsvigil-template) (**Use this template**),
+list your hosts and domains in its `tlsvigil.toml`, and the daily check runs there
+([the four steps](#start-from-the-template)).
+
+**On your own machine:** install the command with [pipx](https://pipx.pypa.io/) or
+[uv](https://docs.astral.sh/uv/); it needs Python 3.12 or later.
 
 ```bash
 # Install the command (or: uv tool install tlsvigil)
@@ -459,4 +464,5 @@ issue.
 
 ## License
 
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE). The files of the template repository are under
+[MIT No Attribution](template/LICENSE), so a repository made from it keeps no notice.
