@@ -42,7 +42,7 @@ The quality gate of every stage is, in order: `uv run ruff check .`, `uv run bla
 - [x] See the new tests fail once: `request()` following a redirect, the cap compared with `>=`
   instead of `>`, the deadline not reset before a read, the `POST` body not sent; each goes red,
   then the change is undone. The RDAP tests of spec `003` pass with no edit. — ADR-1
-- [x] Quality gate. —
+- [x] Quality gate. — ruff, black, mypy and pytest green (775 tests, 100% coverage)
 
 ## Stage 1 — The configuration and the environment
 
@@ -78,7 +78,7 @@ The quality gate of every stage is, in order: `uv run ruff check .`, `uv run bla
   check accepting a comma, `read_settings` reading a channel not listed, the Redactor without the
   percent-encoded form, the values sorted shortest first; each goes red, then the change is undone.
   — RF-02, RF-03, RNF-03
-- [x] Quality gate. —
+- [x] Quality gate. — ruff, black, mypy and pytest green (933 tests, 100% coverage)
 
 ## Stage 2 — Findings, events and the state
 
@@ -110,7 +110,7 @@ The quality gate of every stage is, in order: `uv run ruff check .`, `uv run bla
   first `error` removed, `REMOVED` events placed in configuration order, the cap compared with
   `>=`, the write done in place instead of through `os.replace`; each goes red, then the change is
   undone. — RF-04, RF-06, RF-07
-- [x] Quality gate. — ruff, black, mypy and pytest green (1293 tests, 99% coverage)
+- [x] Quality gate. — ruff, black, mypy and pytest green (1097 tests, 100% coverage)
 
 ## Stage 3 — Messages and the GitHub issue
 
@@ -146,7 +146,7 @@ The quality gate of every stage is, in order: `uv run ruff check .`, `uv run bla
   check removed from the adoption, the author check removed, `told` advanced before step 2, the
   close sent without the empty view; each goes red, then the change is undone. — RF-08, RNF-04,
   ADR-3, ADR-5
-- [x] Quality gate. —
+- [x] Quality gate. — ruff, black, mypy and pytest green (1293 tests, 99% coverage)
 
 ## Stage 4 — Telegram and e-mail
 
