@@ -25,17 +25,17 @@ idioma padrão (`--lang pt-BR` a traduz), e os comandos foram digitados para a g
 Um certificado vencido derruba o site com um alerta do navegador que espanta o visitante, e um
 domínio vencido derruba o site e o e-mail juntos. O Let's Encrypt parou de mandar e-mails de aviso
 de vencimento em junho de 2025, e os certificados ficam mais curtos a cada ano, então a renovação
-que falha em silêncio virou o caso comum. O TLSVigil confere cada host e cada domínio uma vez por
-dia e avisa enquanto ainda dá tempo de agir.
+que falha em silêncio virou o caso mais comum. O TLSVigil confere cada host e cada domínio uma vez
+por dia e avisa enquanto ainda dá tempo de agir.
 
 Ele foi feito para pequenas empresas, donos de site e freelancers que cuidam de alguns sites, e não
-precisa de servidor: roda num agendamento diário num repositório seu no GitHub, nos minutos
+precisa de servidor: roda uma vez por dia, agendado, num repositório seu no GitHub, nos minutos
 gratuitos do GitHub Actions, e abre uma issue lá quando algo pede atenção.
 
 ## O que ele verifica
 
-O TLSVigil responde uma pergunta para cada nome que você dá: **quantos dias faltam, e isso é
-suficiente?** Um host ou um domínio entra no aviso quando faltam menos dias que o seu limite de
+O TLSVigil responde a uma pergunta para cada nome que você informa: **quantos dias faltam, e isso
+é suficiente?** Um host ou um domínio entra no aviso quando faltam menos dias que o seu limite de
 aviso, e um certificado que falha na verificação entra na hora, seja qual for a data.
 
 | Verificação | O que diz | Lê | Rede |
@@ -50,18 +50,18 @@ volta ao normal, então um problema que dura uma semana é uma issue, não sete.
 (`--json`), em inglês ou em português do Brasil (`--lang pt-BR`), com um código de saída que um
 script pode testar.
 
-### Em que você pode confiar
+### O que ele garante
 
-- **Passivo.** Ele abre uma conexão TLS como um navegador faz e consulta um serviço público de
-  registro. Não envia carga de ataque e não faz login em lugar nenhum.
+- **Passivo.** Ele abre uma conexão TLS como um navegador e consulta um serviço público de
+  registro. Não tenta nenhum ataque e não faz login em lugar nenhum.
 - **Zero dependências em tempo de execução.** O pacote usa só a biblioteca padrão do Python, então
   o que roda no seu CI é o interpretador e este código.
-- **Só TLS verificado.** A data do certificado é lida só de uma cadeia que passou na verificação;
-  uma cadeia que falha é o próprio aviso, nunca uma aprovação silenciosa.
-- **Requisições com limite.** Cada consulta RDAP é HTTPS, para um servidor que o bootstrap da IANA
-  indica, com limite de tempo e de tamanho da resposta.
-- **Seus segredos continuam segredos.** Tokens e senhas vêm do cofre de segredos do CI e nunca
-  chegam a uma saída, a uma linha de log ou a uma issue.
+- **Só cadeia verificada.** A data do certificado é lida só de uma cadeia que passou na
+  verificação; uma cadeia que falha já é o aviso, nunca passa em silêncio.
+- **Requisições com limite.** Cada consulta RDAP vai por HTTPS a um servidor que o bootstrap da
+  IANA indica, com limite de tempo e de tamanho da resposta.
+- **Seus segredos continuam seguros.** Tokens e senhas vêm do cofre de segredos do CI e nunca
+  aparecem na saída, no log nem numa issue.
 
 ## Início rápido
 
@@ -166,7 +166,7 @@ tlsvigil check [--config CAMINHO | --host HOST[:PORTA]... --domain NOME...] [--j
 | `--json` | Escreve um documento JSON (versão de esquema `1`) com cada resultado e uma contagem por status, com as mesmas chaves e valores em inglês em qualquer idioma; com `--notify`, uma lista `notifications` com o resultado de cada canal |
 | `--lang en\|pt-BR` | O idioma da saída em texto e das notificações; vale mais que o `lang` do arquivo |
 | `--notify` | Entrega o resultado nos canais de `[notifications]` (próxima seção); só com um arquivo, não com `--host` nem `--domain` |
-| `--state CAMINHO` | O arquivo onde o `--notify` guarda o que cada canal já ouviu (padrão `.tlsvigil-state.json` na pasta atual); só com `--notify` |
+| `--state CAMINHO` | O arquivo onde o `--notify` guarda o que cada canal já recebeu (padrão `.tlsvigil-state.json` na pasta atual); só com `--notify` |
 
 O código de saída diz a um script o que aconteceu:
 
@@ -249,15 +249,15 @@ quando há novidade:
 - **O fim de um aviso:** resolvido quando a entrada volta a `ok`, ou encerrado sem resolver quando
   ela não pode mais ser conferida (`unknown`) ou saiu da configuração.
 
-O que cada canal já ouviu fica no arquivo de estado (`--state`). Guarde esse arquivo entre as
+O que cada canal já recebeu fica no arquivo de estado (`--state`). Guarde esse arquivo entre as
 execuções: sem ele, toda execução é a primeira e cada aviso é dado de novo, nunca escondido. Um
-canal cuja entrega falha guarda o que tinha ouvido antes, então a execução seguinte tenta de novo,
-e os canais que deram certo não ouvem duas vezes.
+canal cuja entrega falha guarda o que tinha recebido antes, então a execução seguinte tenta de
+novo, e os canais que deram certo não recebem o mesmo aviso duas vezes.
 
 ## GitHub Actions
 
 A Action roda o `tlsvigil check --notify` num runner hospedado pelo GitHub, com o Python do próprio
-runner e nada para instalar, e guarda o arquivo de estado entre as execuções por você. Só com o
+runner e nada para instalar, e guarda sozinha o arquivo de estado entre as execuções. Só com o
 canal `github` ela não precisa de segredo nenhum: a issue é escrita com o token do próprio workflow.
 
 ### Comece pelo modelo
@@ -360,8 +360,8 @@ Cada entrada de canal vira a variável entre parênteses, a de
 [Segredos e endereços](#segredos-e-endereços), então o valor dela deve vir dos segredos do
 repositório (`${{ secrets.TLSVIGIL_TELEGRAM_TOKEN }}`), nunca escrito no workflow. Uma entrada
 vazia não define nada. A Action esconde os tokens e a senha no log, e o relatório que ela escreve
-no log e no resumo fica cercado, então um texto vindo de um certificado ou de uma resposta RDAP
-nunca é lido como comando do workflow nem como Markdown.
+no log e no resumo fica num bloco isolado, então um texto vindo de um certificado ou de uma
+resposta RDAP nunca é lido como comando do workflow nem como Markdown.
 
 ### O estado e a cor de uma execução
 
@@ -427,17 +427,17 @@ O TLSVigil é pequeno de propósito. Para cada limite abaixo, o que usar no luga
 - **Ele vê o que a internet vê.** A verificação roda num runner hospedado pelo GitHub, então um
   host que só se alcança de dentro da sua rede fica de fora. *No lugar:* rode a linha de comando
   numa máquina dentro dessa rede, pelo `cron` ou por uma tarefa agendada.
-- **O agendamento é de melhor esforço.** O GitHub pode começar um workflow agendado com atraso, ou
-  pular uma execução quando os runners estão sobrecarregados. *No lugar:* mantenha o limite de
-  aviso em vários dias, para que uma execução perdida nunca custe o aviso.
+- **O agendamento não tem hora garantida.** O GitHub pode começar um workflow agendado com
+  atraso, ou pular uma execução quando os runners estão sobrecarregados. *No lugar:* mantenha o
+  limite de aviso em vários dias, para que uma execução perdida nunca custe o aviso.
 - **Um estado por repositório.** A Action guarda o estado no cache de Actions do repositório e os
   avisos numa issue só, então dois workflows que a rodam com `notify` no mesmo repositório dividem
-  os dois, e cada execução toma os hosts e domínios do outro por tirados da configuração. *No
-  lugar:* ponha todos os hosts e domínios num só `tlsvigil.toml`, ou dê a cada lista um
-  repositório próprio.
+  os dois, e cada execução trata os hosts e domínios do outro como se tivessem saído da
+  configuração. *No lugar:* ponha todos os hosts e domínios num só `tlsvigil.toml`, ou dê a cada
+  lista um repositório próprio.
 - **Uma execução tem dez minutos.** As verificações rodam uma depois da outra, e um nome que não
-  responde leva até `timeout` segundos (10 por padrão), então uns 60 deles que travem todos enchem
-  o `timeout-minutes: 10` do workflow do modelo, e a execução para antes de notificar. *No lugar:*
+  responde leva até `timeout` segundos (10 por padrão), então uns 60 nomes travados esgotam o
+  `timeout-minutes: 10` do workflow do modelo, e a execução para antes de notificar. *No lugar:*
   aumente o `timeout-minutes` conforme a lista cresce, ou diminua o `timeout`.
 - **Ele não é monitor de disponibilidade.** Não diz que um site caiu, só que um certificado ou um
   domínio está para vencer. *No lugar:* o [Uptime Kuma](https://github.com/louislam/uptime-kuma)
