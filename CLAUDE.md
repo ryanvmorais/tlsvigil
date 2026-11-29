@@ -116,8 +116,10 @@ tests/              # pytest; the CLI is driven through main(argv), and the docs
 specs/              # spec-driven development: requirements → design → tasks per feature
 docs/               # stack.md: each technology and why it was chosen;
                     #   stability.md: what SemVer promises (the public surface);
-                    #   images/: the logo (one evenodd <path>), the social preview and the
-                    #     terminal demo; demo/: the recording of that demo and its two scripts
+                    #   images/: the logo (one evenodd <path>), the social preview, the
+                    #     terminal demo and the template's GIF (one per README, each with a
+                    #     still frame for reduced motion); demo/: the recording of the terminal
+                    #     demo and its two scripts
 CHANGELOG.md        # Keep a Changelog; a user-visible change adds its entry to [Unreleased]
 scripts/            # check-package.py: the sdist, the wheel and the PyPI README (CI and release)
 .githooks/          # versioned pre-commit hook (core.hooksPath)
