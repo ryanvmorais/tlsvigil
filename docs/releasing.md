@@ -17,6 +17,22 @@ The account side is set up once by the maintainer and is not part of this reposi
 - **GitHub** has the environments `pypi` and `testpypi`. `pypi` requires a reviewer, so the
   publish job waits for an approval, a second gate after the Release.
 
+## When to release
+
+A release ships what reached `main`, at one of two paces:
+
+- **As soon as the fix is ready:** a vulnerability in a published version (through a private
+  advisory, see [SECURITY.md](../SECURITY.md)), and a release that broke installs, broke the
+  Action or brought a regression.
+- **On a four-week cycle:** other fixes and changes wait under `[Unreleased]` in the
+  [changelog](../CHANGELOG.md) and ship together, no more than four weeks after the oldest of them
+  reached `main`. A minor release with new features can ship when its spec is done, and takes
+  everything that was waiting with it.
+
+TLSVigil has no runtime dependencies, so a dependency update never makes a release on its own.
+Changes to development dependencies, CI or documentation alone do not make a release either; they
+ship with the next one.
+
 ## Every release
 
 1. **Changelog.** Every pull request that changes what a user sees has already added its entry
