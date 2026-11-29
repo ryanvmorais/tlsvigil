@@ -600,8 +600,8 @@ def test_the_template_configuration_loads_with_the_github_channel() -> None:
 
 def test_both_template_readmes_have_the_same_headings() -> None:
     english = _headings(_TEMPLATE / "README.md")
-    # Positive control: the title and the four sections are found.
-    assert len(english) == 5
+    # Positive control: the title and the five sections are found.
+    assert len(english) == 6
     assert _headings(_TEMPLATE / "README.pt-BR.md") == english
 
 

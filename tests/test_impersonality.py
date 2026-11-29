@@ -40,8 +40,9 @@ _SELF = "tests/test_impersonality.py"
 # word, so it does not match.
 _NAME = re.compile(r"\bRyan\b")
 
-# Authorship (the license, the package's and the Action's metadata) and this file.
-_NAME_ALLOWED = frozenset({"LICENSE", "action.yml", "pyproject.toml", _SELF})
+# Authorship (the licenses, the package's and the Action's metadata) and this file. The template's
+# license is the one the template repository and every repository made from it receive.
+_NAME_ALLOWED = frozenset({"LICENSE", "template/LICENSE", "action.yml", "pyproject.toml", _SELF})
 
 # Commands of personal skills. A slash command is a name after a slash that no word, dot or slash
 # precedes, so ``docs/stack.md`` is not one; a dot after the name ends a sentence unless a letter
@@ -120,7 +121,7 @@ def _read_text(name: str) -> str | None:
 
 
 def test_the_name_of_the_maintainer_is_only_in_authorship() -> None:
-    """No versioned file but the license and the package metadata names the maintainer."""
+    """No versioned file but the licenses and the package metadata names the maintainer."""
     found: list[str] = []
     for name in _versioned_files():
         if name == "uv.lock" or name in _NAME_ALLOWED:

@@ -52,3 +52,8 @@ itself needs you.
 
 Every key of `tlsvigil.toml`, the inputs of the Action and the command line are documented in
 the [TLSVigil repository](https://github.com/ryanvmorais/tlsvigil).
+
+## License
+
+[MIT No Attribution](LICENSE): use, change or delete these files as you like, with no notice to
+keep.
