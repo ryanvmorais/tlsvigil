@@ -239,9 +239,20 @@ for word.
 ## Spec-driven workflow
 
 Features are written down in `specs/NNN-name/` (`requirements.md` → `design.md` → `tasks.md`)
-with a human approval gate between phases (see [specs/README.md](specs/README.md)). Flow per task:
-issue → branch → PR. A change to the architecture, the commands or the configuration updates both
+with a human approval gate between phases (see [specs/README.md](specs/README.md)). Each PR has its own
+branch. A change to the architecture, the commands or the configuration updates both
 READMEs, this file and `docs/stack.md` in the same PR.
+
+**Issue, PR or spec, depending on the size of the change:**
+
+- **Simple** (scope evident from the diff, nothing to decide: wording, docs, dependency, CI, a
+  point fix): straight to a PR.
+- **Complex** (needs context, has more than one reasonable solution, changes visible behavior or
+  spans more than one PR): an issue first, closed by the PR with `Closes #N`.
+- **Large** (new feature, architecture, public contract, migration): a spec in `specs/`
+  (requirements → design → tasks, each phase approved before the next), tracked by an issue.
+
+When in doubt, pick the higher level.
 
 ## Dependencies
 
