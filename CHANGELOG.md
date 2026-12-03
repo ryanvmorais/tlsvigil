@@ -19,6 +19,9 @@ contains all six.
 ### Changed
 
 - The README title shows the logo in white on a violet square, the colour of the TLSVigil site.
+- The two README animations give time to read them: the terminal demo pauses after each output
+  and holds on the verdict, and the template walkthrough stays longer on each step, with a larger
+  one-line caption at the bottom that is readable on a phone.
 
 ## [1.0.0] - 2026-11-28
 

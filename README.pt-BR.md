@@ -13,7 +13,7 @@
 ferramenta de linha de comando e uma GitHub Action que avisam, antes que aconteça, que o
 certificado do seu site ou o registro do seu domínio está para vencer.**
 
-![Um terminal mostrando o tlsvigil.toml e uma execução do tlsvigil check: um certificado OK, um EXPIRING em 9 dias e um INVALID porque venceu; um domínio OK e um EXPIRING em 21 dias; depois o código de saída 1](docs/images/tlsvigil-tls-certificate-expiry-check-terminal-demo.svg)
+![Um terminal mostrando o tlsvigil.toml e uma execução do tlsvigil check: um certificado OK, um EXPIRING em 9 dias e um INVALID porque venceu; um domínio OK e um EXPIRING em 21 dias; depois o código de saída 1](docs/images/tlsvigil-tls-certificate-domain-expiry-check-terminal-demo.svg)
 
 *Uma execução real do `tlsvigil check` contra servidores locais: cada host apresenta um
 certificado com vencimento inventado e um registro RDAP local responde pelos domínios, então os
@@ -264,8 +264,8 @@ canal `github` ela não precisa de segredo nenhum: a issue é escrita com o toke
 
 <!-- URLs absolutas: a reescrita do PyPI no pyproject.toml só cobre imagens em Markdown. -->
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-issue-still-pt-br.png">
-  <img alt="Quatro passos no GitHub: um repositório criado a partir do tlsvigil-template, um commit que acrescenta dois hosts ao tlsvigil.toml, a verificação que o commit disparou e a issue que o github-actions abriu para os dois certificados inválidos" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-issue-demo-pt-br.gif">
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-expiry-issue-still-pt-br.png">
+  <img alt="Quatro passos no GitHub: um repositório criado a partir do tlsvigil-template, um commit que acrescenta dois hosts ao tlsvigil.toml, a verificação que o commit disparou e a issue que o github-actions abriu para os dois certificados inválidos" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-expiry-issue-demo-pt-br.gif">
 </picture>
 
 *Prints de um repositório criado a partir do modelo, com dois hosts de teste do

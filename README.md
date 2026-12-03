@@ -15,7 +15,7 @@
 a GitHub Action that warn you, before it happens, that the certificate of your site or the
 registration of your domain is about to expire.**
 
-![A terminal showing tlsvigil.toml and a run of tlsvigil check: one certificate OK, one EXPIRING in 9 days and one INVALID because it expired; one domain OK and one EXPIRING in 21 days; then exit code 1](docs/images/tlsvigil-tls-certificate-expiry-check-terminal-demo.svg)
+![A terminal showing tlsvigil.toml and a run of tlsvigil check: one certificate OK, one EXPIRING in 9 days and one INVALID because it expired; one domain OK and one EXPIRING in 21 days; then exit code 1](docs/images/tlsvigil-tls-certificate-domain-expiry-check-terminal-demo.svg)
 
 *A real run of `tlsvigil check` against local servers: each host presents a certificate with an
 invented expiry and a local RDAP registry answers for the domains, so the names are documentation
@@ -264,8 +264,8 @@ alone it needs no secret: the issue is written with the workflow's own token.
 
 <!-- Absolute URLs: the PyPI rewrite in pyproject.toml covers only Markdown images. -->
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-issue-still.png">
-  <img alt="Four steps on GitHub: a repository created from tlsvigil-template, a commit that adds two hosts to tlsvigil.toml, the check that the commit started, and the issue github-actions opened for the two invalid certificates" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-issue-demo.gif">
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-expiry-issue-still.png">
+  <img alt="Four steps on GitHub: a repository created from tlsvigil-template, a commit that adds two hosts to tlsvigil.toml, the check that the commit started, and the issue github-actions opened for the two invalid certificates" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-expiry-issue-demo.gif">
 </picture>
 
 *Screenshots of a repository made from the template, listing two test hosts of
