@@ -14,7 +14,7 @@ added to ``pyproject.toml``):
 
     uv run python docs/demo/build_demo.py
     npx svg-term-cli --in docs/demo/check.cast --out docs/images/<name>.svg \
-        --window --no-cursor --width 80 --height 22
+        --window --no-cursor --width 80 --height 21
     uv run python docs/demo/tidy_svg.py docs/images/<name>.svg    # pins the letters to the grid
 """
 
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import socket
 import ssl
@@ -74,9 +75,24 @@ names = ["example.com", "example.org"]
 #: The RDAP answer every domain's record is made from.
 RECORD = Path(__file__).resolve().parents[2] / "tests" / "data" / "rdap" / "example.com.json"
 
-#: Seconds between two typed characters, and before a command's output appears.
+#: Seconds between two typed characters, and before a command's output appears. With the Enter,
+#: the screen stays still for at least a second between the command and what it prints.
 TYPING_STEP = 0.045
+ENTER_DELAY = 0.35
 RUN_PAUSE = 0.9
+PRINT_PAUSE = 0.7
+
+#: Seconds the screen stays still after an output, before the next command is typed: the time to
+#: find what changed. A long output (over 120 characters) is not read whole, but the eyes still
+#: need two seconds to take it in.
+LONG_OUTPUT = 120
+PAUSE_AFTER_SHORT = 1.0
+PAUSE_AFTER_LONG = 2.0
+
+#: The last screen holds long enough to read the verdict line at a slow subtitle pace
+#: (15 characters a second), plus three seconds to look at the report above it.
+READING_SPEED = 15
+LOOK_AT_REPORT = 3.0
 
 # ---------------------------------------------------------------------------
 # The local network
@@ -234,6 +250,15 @@ class Cast:
         self.clock += after
         self.events.append((round(self.clock, 3), text))
 
+    def hold(self, output: str) -> None:
+        """
+        Keep the screen still after an output, long enough to take it in.
+
+        Args:
+            output (str): What the command printed.
+        """
+        self.clock += PAUSE_AFTER_LONG if len(output) > LONG_OUTPUT else PAUSE_AFTER_SHORT
+
     def type_command(self, command: str) -> None:
         """
         Show a prompt and type a command one character at a time, then press Enter.
@@ -244,7 +269,7 @@ class Cast:
         self.write(self.PROMPT)
         for char in command:
             self.write(char, TYPING_STEP)
-        self.write("\r\n", 0.35)
+        self.write("\r\n", ENTER_DELAY)
 
     def print_output(self, text: str, pause: float = RUN_PAUSE) -> None:
         """
@@ -288,15 +313,20 @@ def record(out: str, code: int) -> str:
     """
     cast = Cast()
     cast.type_command("cat tlsvigil.toml")
-    cast.print_output(CONFIG, pause=0.2)
-    cast.write("\r\n", 0.6)
+    cast.print_output(CONFIG, pause=PRINT_PAUSE)
+    cast.write("\r\n")
+    cast.hold(CONFIG)
     cast.type_command("tlsvigil check")
     cast.print_output(out)
+    cast.hold(out)
     cast.type_command("echo $?")
-    cast.print_output(str(code), pause=0.2)
+    cast.print_output(str(code), pause=PRINT_PAUSE)
     cast.write(Cast.PROMPT, 0.2)
-    cast.write("", 4.0)
-    return cast.dump(width=80, height=22)
+    # The verdict is the report's last line; the hold rounds up to half a second.
+    verdict = out.rstrip("\n").rsplit("\n", 1)[-1]
+    final_hold = math.ceil((len(verdict) / READING_SPEED + LOOK_AT_REPORT) * 2) / 2
+    cast.write("", final_hold)
+    return cast.dump(width=80, height=21)
 
 
 def main() -> None:
