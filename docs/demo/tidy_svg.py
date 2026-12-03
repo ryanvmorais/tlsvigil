@@ -10,7 +10,7 @@ holds the animation on its last frame, where the whole run is on screen. Run it 
 ``svg-term`` wrote:
 
     uv run python docs/demo/tidy_svg.py \
-        docs/images/tlsvigil-tls-certificate-expiry-check-terminal-demo.svg
+        docs/images/tlsvigil-tls-certificate-domain-expiry-check-terminal-demo.svg
 """
 
 from __future__ import annotations
