@@ -18,8 +18,8 @@ certificado do seu site ou o registro do seu domínio está para vencer.**
 *Uma execução real do `tlsvigil check` contra servidores locais: cada host apresenta um
 certificado com vencimento inventado e um registro RDAP local responde pelos domínios, então os
 nomes são de documentação e as datas contam a partir do dia da gravação. A saída está em inglês, o
-idioma padrão (`--lang pt-BR` a traduz), e os comandos foram digitados para a gravação. A gravação
-é o [`docs/demo/check.cast`](docs/demo/check.cast), feito pelo
+idioma padrão (`--lang pt-BR` a traduz). A gravação é o
+[`docs/demo/check.cast`](docs/demo/check.cast), feito pelo
 [`docs/demo/build_demo.py`](docs/demo/build_demo.py); rode-a com `asciinema play`.*
 
 Um certificado vencido derruba o site com um alerta do navegador que espanta o visitante, e um
