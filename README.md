@@ -1,4 +1,4 @@
-# <img align="bottom" alt="TLSVigil logo: a padlock with an open eye" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-tls-certificate-expiry-monitor-logo.svg" width="28"> TLSVigil
+# <img align="absmiddle" alt="TLSVigil logo: a padlock with an open eye" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-tls-certificate-expiry-monitor-icon.svg" width="30"> TLSVigil
 
 **English** · [Português (Brasil)](README.pt-BR.md)
 

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="TLSVigil: a padlock with an open eye">
+  <title>TLSVigil</title>
+  <rect width="64" height="64" rx="14" fill="#6d28d9"/>
+  <svg x="10" y="10" width="44" height="44" viewBox="6 3 52 57">
+    <path fill="#ffffff" fill-rule="evenodd" d="M15 26V20A17 17 0 0 1 49 20V26H42V20A10 10 0 0 0 22 20V26ZM15 26H49A9 9 0 0 1 58 35V51A9 9 0 0 1 49 60H15A9 9 0 0 1 6 51V35A9 9 0 0 1 15 26ZM15 43Q32 31 49 43Q32 55 15 43ZM27.4 43a4.6 4.6 0 1 0 9.2 0a4.6 4.6 0 1 0-9.2 0Z"/>
+  </svg>
+</svg>
