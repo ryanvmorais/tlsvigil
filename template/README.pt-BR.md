@@ -12,6 +12,13 @@ execução abre uma issue neste repositório e comenta nela conforme os dias pas
 ao normal, fecha a issue. Sem servidor, sem conta e sem segredo para começar: a issue é escrita com
 o token do próprio workflow.
 
+<!-- URLs absolutas: as imagens ficam no repositório do TLSVigil, então um repositório criado a
+partir deste modelo não leva nenhum arquivo de imagem. -->
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-expiry-issue-still-pt-br.png">
+  <img alt="Quatro passos no GitHub: um repositório criado a partir do tlsvigil-template, um commit que acrescenta dois hosts ao tlsvigil.toml, a verificação que o commit disparou e a issue que o github-actions abriu para os dois certificados inválidos" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-expiry-issue-demo-pt-br.gif">
+</picture>
+
 ## Configure em quatro passos
 
 1. **Crie o seu repositório.** Clique em **Use this template** → **Create a new repository**.

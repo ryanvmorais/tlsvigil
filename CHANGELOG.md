@@ -22,6 +22,8 @@ contains all six.
 - The two README animations give time to read them: the terminal demo pauses after each output
   and holds on the verdict, and the template walkthrough stays longer on each step, with a larger
   one-line caption at the bottom that is readable on a phone.
+- The template repository's README opens with the same walkthrough of its four steps, with a still
+  frame for readers who prefer reduced motion.
 
 ## [1.0.0] - 2026-11-28
 
