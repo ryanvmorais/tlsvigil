@@ -12,6 +12,13 @@ opens an issue in this repository and comments on it as the days count down; whe
 again, it closes the issue. No server, no account and no secret to start: the issue is written
 with the workflow's own token.
 
+<!-- Absolute URLs: the images live in the TLSVigil repository, so a repository made from this
+template carries no image files. -->
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-expiry-issue-still.png">
+  <img alt="Four steps on GitHub: a repository created from tlsvigil-template, a commit that adds two hosts to tlsvigil.toml, the check that the commit started, and the issue github-actions opened for the two invalid certificates" src="https://raw.githubusercontent.com/ryanvmorais/tlsvigil/main/docs/images/tlsvigil-template-github-actions-expiry-issue-demo.gif">
+</picture>
+
 ## Set up in four steps
 
 1. **Create your repository.** Click **Use this template** → **Create a new repository**. Public or
