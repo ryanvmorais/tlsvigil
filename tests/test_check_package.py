@@ -23,6 +23,7 @@ import pytest
 # The script under test
 # ---------------------------------------------------------------------------
 
+
 _ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = _ROOT / "scripts" / "check-package.py"
 
@@ -34,9 +35,11 @@ _spec.loader.exec_module(_module)
 problems: Callable[[Path, Path], list[str]] = _module.problems
 main: Callable[[list[str]], int] = _module.main
 
+
 # ---------------------------------------------------------------------------
 # Builders
 # ---------------------------------------------------------------------------
+
 
 _STABLE = "Development Status :: 5 - Production/Stable"
 

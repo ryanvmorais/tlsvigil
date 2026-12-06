@@ -59,6 +59,7 @@ __all__ = [
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # Read from the current directory only: no search in parents, the home or a variable (RF-02).
 DEFAULT_CONFIG: Final = "tlsvigil.toml"
 # A thousand hosts take about 40 KiB; a wrong path (a log, a disk image) is not read whole (ADR-6).

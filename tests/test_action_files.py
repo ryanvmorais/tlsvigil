@@ -37,6 +37,7 @@ from tlsvigil.config import Channel, load_config
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # The repository root, one level above the tests folder.
 _ROOT = Path(__file__).resolve().parents[1]
 _ACTION = _ROOT / "action.yml"
@@ -72,6 +73,7 @@ _NAMED_ROW = re.compile(r"^\| `([a-z-]+)` \|")
 
 # The first header cell of the inputs and of the output table, in each README's language.
 _TABLE_HEADERS = {"en": ("Input", "Output"), "pt-BR": ("Entrada", "Saída")}
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -314,6 +316,7 @@ def test_the_bootstrap_runs_the_module_isolated_and_in_utf8_mode() -> None:
 # ---------------------------------------------------------------------------
 # The script of the Check step: the version check and the choice of Python (ADR-2)
 # ---------------------------------------------------------------------------
+
 
 # The version check of the Check step: the code after `-c` in the loop over the candidates.
 _PROBE = re.compile(r"-c '([^']*version_info[^']*)'")

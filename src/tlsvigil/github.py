@@ -52,6 +52,7 @@ __all__ = [
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # The root of the REST API; the tests give the channel a local server's URL instead.
 API_URL: Final = "https://api.github.com"
 

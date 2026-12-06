@@ -34,6 +34,7 @@ __all__ = ["API_URL", "MAX_ANSWER_BYTES", "MAX_MESSAGE_CHARS", "TelegramChannel"
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # The root of the Bot API; the tests give the channel a local server's URL instead.
 API_URL: Final = "https://api.telegram.org"
 

@@ -20,6 +20,7 @@ from pathlib import Path
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # The repository root, one level above the tests folder.
 _ROOT = Path(__file__).resolve().parents[1]
 _README = _ROOT / "README.md"

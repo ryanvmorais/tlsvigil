@@ -307,6 +307,7 @@ def test_without_a_context_the_check_trusts_the_system_store_only(
 # Invalid: the verification failed (RF-03)
 # ---------------------------------------------------------------------------
 
+
 # Each case gives the leaf to serve, whether to send its intermediates, and the host to check.
 InvalidCase = Callable[[trustme.CA, datetime], tuple[trustme.LeafCert | PemLeaf, bool, str]]
 
@@ -692,6 +693,7 @@ def test_a_server_limited_to_tls_1_1_is_a_tls_error(
 # ---------------------------------------------------------------------------
 # Validation: bad arguments never reach a socket (RF-06)
 # ---------------------------------------------------------------------------
+
 
 BAD_ARGUMENTS: list[Any] = [
     # Hosts

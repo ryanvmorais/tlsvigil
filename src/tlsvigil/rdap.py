@@ -186,6 +186,7 @@ class DomainResult:
 # Input validation
 # ---------------------------------------------------------------------------
 
+
 # One label of a host name (RFC 1123): letters, digits and inner hyphens, 63 characters at most.
 _LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 # The longest name DNS can carry in text form, without the trailing dot.
@@ -510,6 +511,7 @@ def _parse_bootstrap(body: bytes) -> Bootstrap:
 # ---------------------------------------------------------------------------
 # The answer
 # ---------------------------------------------------------------------------
+
 
 _ONE_DAY = timedelta(days=1)
 

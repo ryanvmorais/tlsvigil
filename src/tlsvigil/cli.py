@@ -54,9 +54,11 @@ __all__ = [
     "main",
 ]
 
+
 # ---------------------------------------------------------------------------
 # Exit codes (RF-09)
 # ---------------------------------------------------------------------------
+
 
 # Every result is `ok` or `unknown`.
 EXIT_OK: Final = 0
@@ -79,6 +81,7 @@ _CUT: Final = "[...]\n"
 # The sentences between two exceptions of a chain, as the traceback module writes them.
 _CAUSED: Final = "The above exception was the direct cause of the following exception:"
 _DURING: Final = "During handling of the above exception, another exception occurred:"
+
 
 # ---------------------------------------------------------------------------
 # Parser

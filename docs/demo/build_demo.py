@@ -49,6 +49,7 @@ from tlsvigil.cli import main as tlsvigil_main
 # Constants
 # ---------------------------------------------------------------------------
 
+
 #: Each host and the time from now to the expiry of its certificate; negative is expired.
 HOSTS = {
     "example.com": timedelta(days=61, hours=12),
@@ -93,6 +94,7 @@ PAUSE_AFTER_LONG = 2.0
 #: (15 characters a second), plus three seconds to look at the report above it.
 READING_SPEED = 15
 LOOK_AT_REPORT = 3.0
+
 
 # ---------------------------------------------------------------------------
 # The local network

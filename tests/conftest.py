@@ -34,6 +34,7 @@ from tlsvigil.certificate import create_context
 # What `serve` accepts: a trustme leaf, or one of the certificates of `certs.py`.
 Leaf = trustme.LeafCert | PemLeaf
 
+
 # ---------------------------------------------------------------------------
 # Network guard
 # ---------------------------------------------------------------------------

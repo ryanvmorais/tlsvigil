@@ -26,6 +26,7 @@ from tlsvigil.cli import build_parser, main
 # Resolved from this file, not from the working directory, so the test passes wherever pytest runs.
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
+
 # ---------------------------------------------------------------------------
 # --version
 # ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ import pytest
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # The repository root, one level above the tests folder.
 _ROOT = Path(__file__).resolve().parents[1]
 # The two files the tests compare.

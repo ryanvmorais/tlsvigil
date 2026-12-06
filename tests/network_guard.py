@@ -31,6 +31,7 @@ _ALLOWED_NAMES = frozenset({"localhost"})
 # calls `gethostbyaddr(gethostname())`, and smtplib falls back to `gethostbyname`.
 _OLDER_LOOKUPS = ("gethostbyname", "gethostbyname_ex", "gethostbyaddr")
 
+
 # ---------------------------------------------------------------------------
 # Result and error
 # ---------------------------------------------------------------------------

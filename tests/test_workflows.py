@@ -22,6 +22,7 @@ import yaml
 # Constants
 # ---------------------------------------------------------------------------
 
+
 _ROOT = Path(__file__).resolve().parents[1]
 _WORKFLOWS = _ROOT / ".github" / "workflows"
 _RELEASE = _WORKFLOWS / "release.yml"
@@ -38,6 +39,7 @@ _LOCAL = re.compile(r"^\s*(?:-\s+)?uses:\s+\./$")
 
 _PUBLISH = "pypa/gh-action-pypi-publish@"
 _PACKAGE_CHECK = "uv run --no-project python scripts/check-package.py dist"
+
 
 # ---------------------------------------------------------------------------
 # Helpers

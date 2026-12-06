@@ -24,6 +24,7 @@ from cryptography.x509.oid import NameOID
 _VALID_BEFORE = dt.timedelta(hours=1)
 _VALID_FOR = dt.timedelta(days=30)
 
+
 # ---------------------------------------------------------------------------
 # Result type
 # ---------------------------------------------------------------------------

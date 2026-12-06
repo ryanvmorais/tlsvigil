@@ -40,6 +40,7 @@ __all__ = [
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # The version of the JSON shape: a key is never renamed, removed or retyped within it (RNF-05).
 SCHEMA_VERSION: Final = 1
 

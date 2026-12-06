@@ -70,6 +70,7 @@ _NOTIFICATION_PREFIXES = ("notify.", "event.", "line.", "reason.", "error.", "st
 # The events, in both languages
 # ---------------------------------------------------------------------------
 
+
 EVENTS = {
     EventKind.NEW: Event(EventKind.NEW, _expiring()),
     EventKind.CHANGED: Event(EventKind.CHANGED, INVALID, _expiring()),
@@ -259,6 +260,7 @@ def test_the_mail_body_has_the_events_then_the_view_in_plain_text() -> None:
 # ---------------------------------------------------------------------------
 # Outside text
 # ---------------------------------------------------------------------------
+
 
 HOSTILE = "**x** <b>y</b> [z](https://e.example) @user #1 www.e.example `a` ``b`` \x1b\nend"
 

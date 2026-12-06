@@ -41,6 +41,7 @@ _RDAP_JSON = "application/rdap+json"
 
 RouteKind = Literal["fixed", "silent", "drip", "drip_head", "interim", "endless", "handler"]
 
+
 # ---------------------------------------------------------------------------
 # Routes and recorded requests
 # ---------------------------------------------------------------------------

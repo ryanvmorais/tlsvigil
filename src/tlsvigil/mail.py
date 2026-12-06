@@ -48,6 +48,7 @@ __all__ = ["LOCAL_HOSTNAME", "MAX_MESSAGE_CHARS", "MAX_REPLY_LINES", "MailChanne
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # The name given in EHLO, so smtplib never looks up the machine's own (ADR-6).
 LOCAL_HOSTNAME: Final = "localhost"
 

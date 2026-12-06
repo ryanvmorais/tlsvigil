@@ -43,6 +43,7 @@ class Lang(StrEnum):
 # Catalogue
 # ---------------------------------------------------------------------------
 
+
 # One entry per sentence, both languages side by side, so a sentence added in one language
 # alone is seen in review and fails the parity test (ADR-1).
 MESSAGES: Final[Mapping[str, Mapping[Lang, str]]] = {
