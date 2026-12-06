@@ -39,6 +39,7 @@ from typing import Any, Final
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # The record of an advisory in the OSV API, by identifier (GHSA, PYSEC or CVE).
 OSV_URL: Final = "https://api.osv.dev/v1/vulns/{}"
 

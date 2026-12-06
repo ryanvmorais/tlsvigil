@@ -451,6 +451,7 @@ def test_a_message_without_a_position_is_kept_whole() -> None:
 # The shape: one problem per bad file
 # ---------------------------------------------------------------------------
 
+
 _HOST = 'certificates.hosts = ["example.com"]\n'
 
 

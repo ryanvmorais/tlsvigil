@@ -519,6 +519,7 @@ def test_the_exit_code_is_written_as_given() -> None:
 # The deliveries (spec 005, RF-12)
 # ---------------------------------------------------------------------------
 
+
 # One delivery of each outcome, in the order of a [notifications] table.
 DELIVERIES = (
     Delivery(Channel.GITHUB, DeliveryOutcome.SENT, None, 12),

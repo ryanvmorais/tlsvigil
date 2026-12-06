@@ -39,6 +39,7 @@ __all__ = [
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # The days left that remind, counted only below the entry's threshold (ADR-8).
 REMINDER_DAYS: Final = (14, 7, 3, 1, 0)
 

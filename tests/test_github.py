@@ -410,6 +410,7 @@ def test_warnings_that_end_while_the_issue_is_closed_post_nothing(
 # Failures
 # ---------------------------------------------------------------------------
 
+
 # The messages several cases of the table below end with, written once.
 PERMISSION = "the token cannot write issues: the workflow needs permissions: issues: write"
 RATE = "GitHub limits the requests; the next run tries again"

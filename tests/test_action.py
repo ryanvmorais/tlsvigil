@@ -329,6 +329,7 @@ def test_the_step_fails_when_broken_or_undelivered_and_on_attention_only_when_as
 # The run: the harness
 # ---------------------------------------------------------------------------
 
+
 # The resume line of ::stop-commands::, which repeats the token: 32 hexadecimal characters.
 STOP = re.compile(r"::stop-commands::([0-9a-f]{32})")
 

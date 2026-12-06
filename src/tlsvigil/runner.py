@@ -24,6 +24,7 @@ __all__ = ["ATTENTION", "STATUSES", "CertificateItem", "DomainItem", "Report", "
 # Statuses
 # ---------------------------------------------------------------------------
 
+
 # Every status value of the two checks, in the order the summary counts them. The two `Status`
 # enums of specs 002 and 003 are different types that share `ok`, `expiring` and `error`, so the
 # report works with their string values (design, "Data model").

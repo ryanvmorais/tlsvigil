@@ -43,6 +43,7 @@ __all__ = [
 # Constants
 # ---------------------------------------------------------------------------
 
+
 # Raised only when the shape of the file changes; a file of another version reads as empty.
 STATE_VERSION: Final = 1
 

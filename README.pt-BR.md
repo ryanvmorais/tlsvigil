@@ -13,6 +13,15 @@
 ferramenta de linha de comando e uma GitHub Action que avisam, antes que aconteça, que o
 certificado do seu site ou o registro do seu domínio está para vencer.**
 
+**Use agora:** crie um repositório a partir do
+[tlsvigil-template](https://github.com/ryanvmorais/tlsvigil-template) (**Use this template**): o
+GitHub Actions confere seus sites todo dia, sem instalar nada.
+
+**Instalação:** `pipx install tlsvigil` ou `uv tool install tlsvigil` (Python 3.12 ou mais novo,
+nada além disso). Depois, `tlsvigil check --host example.com --domain example.com --lang pt-BR`.
+
+**Site:** [tlsvigil.ryanmorais.com.br](https://tlsvigil.ryanmorais.com.br/)
+
 ![Um terminal mostrando o tlsvigil.toml e uma execução do tlsvigil check: um certificado OK, um EXPIRING em 9 dias e um INVALID porque venceu; um domínio OK e um EXPIRING em 21 dias; depois o código de saída 1](docs/images/tlsvigil-tls-certificate-domain-expiry-check-terminal-demo.svg)
 
 *Uma execução real do `tlsvigil check` contra servidores locais: cada host apresenta um
@@ -31,6 +40,11 @@ por dia e avisa enquanto ainda dá tempo de agir.
 Ele foi feito para pequenas empresas, donos de site e freelancers que cuidam de alguns sites, e não
 precisa de servidor: roda uma vez por dia, agendado, num repositório seu no GitHub, nos minutos
 gratuitos do GitHub Actions, e abre uma issue lá quando algo pede atenção.
+
+> **Status:** estável, desde a `1.0.0`. A linha de comando, os códigos de saída, o documento do
+> `--json`, o arquivo de configuração e as entradas da Action são um contrato que só muda numa
+> versão major; o que é público e o que não é está em [docs/stability.md](docs/stability.md) (em
+> inglês).
 
 ## O que ele verifica
 

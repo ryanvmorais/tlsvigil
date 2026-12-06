@@ -155,6 +155,7 @@ class CertificateResult:
 # Input validation
 # ---------------------------------------------------------------------------
 
+
 # A host is a name or an IP address, never a URL, a path, a bracketed address or user info.
 _FORBIDDEN_IN_HOST = frozenset("/[]@")
 
@@ -326,6 +327,7 @@ def create_context() -> ssl.SSLContext:
 # ---------------------------------------------------------------------------
 # The check
 # ---------------------------------------------------------------------------
+
 
 # The OpenSSL `X509_V_ERR_*` number of a failed verification picks the reason, because the
 # message text changes between OpenSSL releases and the number does not (ADR-3). A code missing

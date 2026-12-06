@@ -50,9 +50,11 @@ __all__ = [
     "summary",
 ]
 
+
 # ---------------------------------------------------------------------------
 # The inputs (RF-02, RF-03; ADR-8)
 # ---------------------------------------------------------------------------
+
 
 # The step passes the input "fail-on-attention" as TLSVIGIL_INPUT_FAIL_ON_ATTENTION. Not the
 # runner's own INPUT_* names: a composite Action does not get those, and the prefix keeps these
@@ -388,6 +390,7 @@ def summary(text: str, cut: bool, lang: Lang) -> str:
 # ---------------------------------------------------------------------------
 # The run (RF-01, RF-04 to RF-06; ADR-3, ADR-5)
 # ---------------------------------------------------------------------------
+
 
 # The command as the module calls it: the arguments and the environment of the channels in, the
 # exit code out. The tests pass one with the command's own seams (spec 004, ADR-7).

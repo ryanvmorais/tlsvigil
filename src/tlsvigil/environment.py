@@ -49,6 +49,7 @@ __all__ = [
 # Constants
 # ---------------------------------------------------------------------------
 
+
 GITHUB_TOKEN: Final = "GITHUB_TOKEN"
 GITHUB_REPOSITORY: Final = "GITHUB_REPOSITORY"
 TELEGRAM_TOKEN: Final = "TLSVIGIL_TELEGRAM_TOKEN"
