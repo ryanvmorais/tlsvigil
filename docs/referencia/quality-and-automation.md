@@ -21,5 +21,8 @@ The gate, the ruleset, the CI jobs, the release workflow and the Claude Code hoo
   `session_start` (warns about a missing or stale `.venv` or an inactive `core.hooksPath`).
 - **CI minutes:** free, because the repository is public. CI runs on pull requests, on pushes to
   `main` and by hand; CodeQL (as a workflow) on `main`, PRs and weekly; dependency review on PRs.
-- **Weekly `pip-audit.yml`** audits `uv.lock` every Monday 09:00 (São Paulo). A red run means a
-  known CVE in the lock: update the locked version of the affected dependency.
+- **Weekly `pip-audit.yml`** audits `uv.lock` every Monday 09:00 (São Paulo). The CI `security` job
+  and this workflow pass the pip-audit report through `scripts/audit_severity.py`, which looks the
+  severity up in OSV and fails only on high, critical or unknown severity; low and moderate go to
+  the log and wait for the normal update. A red run means such a vulnerability in the lock: update
+  the locked version of the affected dependency.
