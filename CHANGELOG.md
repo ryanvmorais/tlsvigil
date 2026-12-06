@@ -24,6 +24,8 @@ contains all six.
   one-line caption at the bottom that is readable on a phone.
 - The template repository's README opens with the same walkthrough of its four steps, with a still
   frame for readers who prefer reduced motion.
+- The README shows how to use TLSVigil (the template, the install command and the website) before
+  the demo, and a status line that links to the stability promise.
 
 ## [1.0.0] - 2026-11-28
 

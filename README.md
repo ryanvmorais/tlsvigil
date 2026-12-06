@@ -15,6 +15,15 @@
 a GitHub Action that warn you, before it happens, that the certificate of your site or the
 registration of your domain is about to expire.**
 
+**Use now:** create a repository from
+[tlsvigil-template](https://github.com/ryanvmorais/tlsvigil-template) (**Use this template**):
+GitHub Actions checks your sites every day, with nothing to install.
+
+**Install:** `pipx install tlsvigil` or `uv tool install tlsvigil` (Python 3.12 or newer, nothing
+else). Then `tlsvigil check --host example.com --domain example.com`.
+
+**Website:** [tlsvigil.ryanmorais.com.br/en/](https://tlsvigil.ryanmorais.com.br/en/)
+
 ![A terminal showing tlsvigil.toml and a run of tlsvigil check: one certificate OK, one EXPIRING in 9 days and one INVALID because it expired; one domain OK and one EXPIRING in 21 days; then exit code 1](docs/images/tlsvigil-tls-certificate-domain-expiry-check-terminal-demo.svg)
 
 *A real run of `tlsvigil check` against local servers: each host presents a certificate with an
@@ -32,6 +41,10 @@ a day and tells you while there is still time to act.
 It is built for small businesses, site owners and freelancers who look after a few sites, and it
 needs no server: it runs on a daily schedule in a GitHub repository of yours, on the free GitHub
 Actions minutes, and opens an issue there when something needs attention.
+
+> **Status:** stable, from `1.0.0`. The command line, the exit codes, the `--json` document, the
+> configuration file and the Action's inputs are a contract that changes only in a major version;
+> what is public and what is not is in [docs/stability.md](docs/stability.md).
 
 ## What it checks
 
