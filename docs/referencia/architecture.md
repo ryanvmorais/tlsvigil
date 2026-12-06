@@ -48,7 +48,8 @@ docs/               # stack.md: each technology and why it was chosen;
                     #     still frame for reduced motion); demo/: the recording of the terminal
                     #     demo and its two scripts
 CHANGELOG.md        # Keep a Changelog; a user-visible change adds its entry to [Unreleased]
-scripts/            # check-package.py: the sdist, the wheel and the PyPI README (CI and release)
+scripts/            # check-package.py: the sdist, the wheel and the PyPI README (CI and release);
+                    #   audit_severity.py: the severity filter of the pip-audit report (CI and weekly)
 .githooks/          # versioned pre-commit hook (core.hooksPath)
 .claude/            # Claude Code hooks: format on edit, validate at turn end, guard uv.lock
 .github/            # CI, release (PyPI), CodeQL, dependency review, weekly pip-audit, Dependabot,

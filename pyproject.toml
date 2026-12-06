@@ -145,7 +145,8 @@ ignore = [
 "tests/**" = ["D103"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["tlsvigil"]
+# `audit_severity` is a script, imported by its tests from `scripts/` (see `pythonpath` below).
+known-first-party = ["tlsvigil", "audit_severity"]
 
 [tool.ruff.lint.pydocstyle]
 # Google sections (`Args:`, `Returns:`, `Raises:`), as in the docstrings.
@@ -182,4 +183,7 @@ skip_covered = true
 strict = true  # strict_config, strict_markers, strict_xfail, strict_parametrization_ids
 addopts = ["-ra", "--durations=15"]  # the 15 slowest tests end every run, so a new slow one shows up
 testpaths = ["tests"]
+# `scripts/`, where the audit filter lives, is imported by its test without turning the folder into a
+# package.
+pythonpath = ["scripts"]
 filterwarnings = ["error"]  # a warning fails the run; a one-off exception comes with its reason

@@ -460,8 +460,9 @@ with a version comment.
 
 CodeQL runs static analysis on `main`, on pull requests and weekly; dependency review checks the
 dependencies a pull request changes; `pip-audit` audits `uv.lock` against known vulnerabilities
-every Monday. None of the three is a required check, so a new CVE cannot block the pull request that
-fixes it.
+every Monday and in CI, and `scripts/audit_severity.py` fails the run only on high, critical or
+unknown severity. None of the three is a required check, so a new CVE cannot block the pull
+request that fixes it.
 
 **Why this:** a tool that runs in other people's CI is held to the supply-chain standard it asks of
 them, and with no runtime dependency the audited graph is the dev tooling only.
