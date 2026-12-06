@@ -90,7 +90,8 @@ src/tlsvigil/   # the package (standard library only)
 tests/          # pytest; local TLS, HTTPS and SMTP servers and fake APIs; the network guard (autouse)
 specs/          # spec-driven development: requirements → design → tasks per feature
 docs/           # stack.md, stability.md, releasing.md, referencia/, images/, demo/
-scripts/        # check-package.py (sdist, wheel and PyPI README: CI and release); audit_severity.py (pip-audit filter)
+scripts/        # check-package.py: the sdist, the wheel and the PyPI README (CI and release);
+                #   audit_severity.py: the severity filter of the pip-audit report (CI and weekly)
 action.yml      # the composite Action: restore the state, run action.py, save the state
 template/       # the template repository's files (workflow pinned to this Action, READMEs, LICENSE)
 .githooks/      # versioned pre-commit hook (core.hooksPath)
