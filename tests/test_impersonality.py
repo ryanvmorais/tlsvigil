@@ -61,11 +61,15 @@ _PERSONAL_TOOLS = re.compile(
 _SCOPED = (".claude/", "specs/", "template/")
 
 # What exists on one machine only: the folder of personal notes, the personal configuration
-# folder of the assistant, a Windows user folder, a rule kept outside the repository, and the link
-# of an AI session. A path such as ``.claude/hooks`` has no ``~`` before it, so it does not match.
+# folder of the assistant, a Windows user folder, a rule kept outside the repository, the link
+# of an AI session, and a note of the assistant's memory (a wikilink or a ``memory/`` path whose
+# name has a hyphen). A path such as ``.claude/hooks`` has no ``~`` before it, so it does not
+# match; a TOML table array (``[[entry]]``) has no hyphen, and ``in-memory/`` has a hyphen before
+# ``memory/``, so neither matches.
 _MACHINE_ONLY = re.compile(
     r"orientacoes-pessoais|~[\\/]\.claude\b|\b[a-z]:[\\/]+users[\\/]+|claude\.md global|"
-    r"global claude\.md|regra global|claude\.ai/(?:code/)?artifacts?/",
+    r"global claude\.md|regra global|claude\.ai/(?:code/)?artifacts?/|"
+    r"\[\[[a-z0-9]+(?:-[a-z0-9]+)+\]\]|(?<![\w/-])memory/[a-z0-9]+(?:-[a-z0-9]+)+",
     re.IGNORECASE,
 )
 
@@ -203,6 +207,8 @@ def test_no_versioned_file_points_at_one_machine() -> None:
         pytest.param(
             _MACHINE_ONLY, "https://claude.ai/code/artifacts/abc", id="code-artifact-link"
         ),
+        pytest.param(_MACHINE_ONLY, "see [[project-decisions]]", id="memory-wikilink"),
+        pytest.param(_MACHINE_ONLY, "in memory/known-gaps.md", id="memory-path"),
     ],
 )
 def test_each_part_of_a_pattern_finds_its_case(pattern: re.Pattern[str], text: str) -> None:
@@ -223,6 +229,8 @@ def test_each_part_of_a_pattern_finds_its_case(pattern: re.Pattern[str], text: s
         pytest.param(_MACHINE_ONLY, "see ~/.claudex", id="a-longer-folder"),
         pytest.param(_MACHINE_ONLY, r"see C:\Program Files\Git", id="not-a-user-folder"),
         pytest.param(_MACHINE_ONLY, "https://claude.ai/new", id="not-a-session-link"),
+        pytest.param(_MACHINE_ONLY, "[[entry]]", id="a-toml-table-array"),
+        pytest.param(_MACHINE_ONLY, "an in-memory/cache-store path", id="an-in-memory-path"),
     ],
 )
 def test_a_near_miss_is_let_pass(pattern: re.Pattern[str], text: str) -> None:
