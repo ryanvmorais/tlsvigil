@@ -85,22 +85,6 @@ command in a workflow; `template/` holds the files of the `tlsvigil-template` re
 tree, the flow of a run and the detailed map of what to read are in
 [docs/referencia/architecture.md](docs/referencia/architecture.md).
 
-```text
-src/tlsvigil/   # the package (standard library only)
-tests/          # pytest; local TLS, HTTPS and SMTP servers and fake APIs; the network guard (autouse)
-specs/          # spec-driven development: requirements → design → tasks per feature
-docs/           # stack.md, stability.md, releasing.md, referencia/, images/, demo/
-scripts/        # check-package.py: the sdist, the wheel and the PyPI README (CI and release);
-                #   audit_severity.py: the severity filter of the pip-audit report (CI and weekly)
-action.yml      # the composite Action: restore the state, run action.py, save the state
-template/       # the template repository's files (workflow pinned to this Action, READMEs, LICENSE)
-.githooks/      # versioned pre-commit hook (core.hooksPath)
-.claude/        # Claude Code hooks: format on edit, validate at turn end, guard uv.lock
-.github/        # CI, release (PyPI), CodeQL, dependency review, weekly pip-audit, Dependabot, templates
-CHANGELOG.md    # Keep a Changelog; a user-visible change adds its entry to [Unreleased]
-uv.lock         # never edit by hand (generated; a hook blocks it)
-```
-
 ### Before you touch…
 
 The ADRs and deviations behind each line are in the table of
@@ -188,7 +172,8 @@ When in doubt, pick the higher level.
 ## Dependencies
 
 `uv` manages everything: `pyproject.toml` holds the floors (`>=`) and `uv.lock` the exact
-versions of the dev tooling. Commit both together (`uv lock --check` must pass).
+versions of the dev tooling. Commit both together (`uv lock --check` must pass). ⚠️ `uv.lock` is
+generated: never edit it by hand (a Claude Code hook blocks it).
 `exclude-newer = "7 days"` keeps a release younger than a week out of the lock, and the CI runs
 `uv sync --locked`. Dependabot (`uv` and `github-actions`, Sundays, 7-day cooldown) opens the
 routine PRs.
