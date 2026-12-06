@@ -5,7 +5,8 @@
 #   package   `uv build`: the metadata renders on PyPI, scripts/check-package.py finds the sdist,
 #             the wheel and the README right (no runtime dependency among them), and the wheel
 #             installs and runs in a clean environment; release.yml checks its own build the same way
-#   security  pip-audit over uv.lock (known CVEs in the locked graph)
+#   security  pip-audit over uv.lock; fails only on high, critical or unknown severity
+#             (scripts/audit_severity.py), low and moderate go to the log
 #   shell     shellcheck over the versioned Git hook
 #   action    the Action itself (`uses: ./`) on Linux, Windows and macOS, with the runner's own
 #             Python: the exit code and the result of the step for five runs (spec 006, RF-12)
@@ -141,7 +142,15 @@ jobs:
       # --no-deps: the export already has the full, locked graph; without it pip-audit would
       # resolve again and audit a set that is not the lock's.
       - name: pip-audit (known CVEs)
-        run: uvx --exclude-newer "7 days" pip-audit --requirement requirements-audit.txt --no-deps --disable-pip
+        run: |
+          uvx --exclude-newer "7 days" pip-audit --requirement requirements-audit.txt \
+            --no-deps --disable-pip --format json --output audit.json || true
+
+      # Only high, critical or unknown severity fails: it is the one that justifies updating before
+      # the 7-day wait. Low and moderate go to the log and wait for the normal update. pip-audit's
+      # own exit code (1 on any advisory) is set aside; without the report, the filter fails.
+      - name: Fail only on high, critical or unknown severity
+        run: uv run --no-project scripts/audit_severity.py audit.json
 
   shell:
     name: Shell (shellcheck)

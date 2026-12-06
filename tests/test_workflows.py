@@ -5,7 +5,8 @@ A workflow is code that runs with the repository's permissions, and the release 
 what cannot be taken back, so the properties a review would look for are held here: every
 ``uses:`` is pinned to a full commit SHA, pypi.org is reached only from a published Release and
 TestPyPI only by hand, only the two publish jobs can ask for an OIDC token, and the build that is
-published passes the same package check as CI. Isolation: only the workflow files are read, with
+published passes the same package check as CI. The lock audit also goes through the filter that
+fails only on high, critical or unknown severity. Isolation: only the workflow files are read, with
 :func:`yaml.safe_load`; nothing runs.
 """
 
@@ -25,6 +26,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 _WORKFLOWS = _ROOT / ".github" / "workflows"
 _RELEASE = _WORKFLOWS / "release.yml"
 _CI = _WORKFLOWS / "ci.yml"
+# The workflows that run pip-audit over the lock.
+_AUDITS = ("ci.yml", "pip-audit.yml")
 
 # A `uses:` line pinned to a full commit SHA and followed by its version comment: a tag or a
 # branch can be moved to other code; a SHA cannot.
@@ -140,3 +143,15 @@ def test_both_publish_jobs_publish_the_checked_build() -> None:
 
 def test_the_ci_package_job_runs_the_same_package_check() -> None:
     assert _PACKAGE_CHECK in _runs(_jobs(_CI)["package"])
+
+
+def test_lock_audit_goes_through_the_severity_filter() -> None:
+    for name in _AUDITS:
+        # The long command is broken with a trailing `\`; join it before searching.
+        text = re.sub(r" \\\n\s+", " ", (_WORKFLOWS / name).read_text(encoding="utf-8"))
+        audits = [line for line in text.splitlines() if "pip-audit --requirement" in line]
+
+        # pip-audit writes the JSON and the filter decides; without the filter, any advisory fails.
+        assert len(audits) == 1, name
+        assert "--format json --output audit.json" in audits[0], name
+        assert "run: uv run --no-project scripts/audit_severity.py audit.json" in text, name
