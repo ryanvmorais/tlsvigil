@@ -40,12 +40,12 @@ uv run pytest tests/test_cli.py::test_version_prints_the_installed_version_and_e
 
 # The quality gate, in the same order as the pre-commit hook and the CI
 uv run ruff check .
-uv run black --check .
+uv run ruff format --check .
 uv run mypy
 uv run pytest --cov
 
 # Format what you changed (the Claude hook does this on every edit)
-uv run ruff check --fix . && uv run black .
+uv run ruff check --fix . && uv run ruff format .
 
 # Activate the versioned pre-commit hook (once per clone)
 git config core.hooksPath .githooks
@@ -137,19 +137,20 @@ The ADRs and deviations behind each line are in the table of
 - **File style:** follow the file you are editing: docstrings with `Args:` / `Returns:`, full
   annotations and `# why` comments.
 - **Python floor:** 3.12, tested in CI with 3.13, 3.14 and the newest stable release (3.15), on
-  Linux and on Windows. Ruff and black target `py312` and mypy runs with `python_version = "3.12"`,
-  so syntax newer than the floor fails the lint. Review when 3.12 reaches end of life
-  (2028-10-31).
+  Linux and on Windows. Ruff (lint and format) targets `py312` and mypy runs with
+  `python_version = "3.12"`, so syntax newer than the floor fails the lint. Review when 3.12
+  reaches end of life (2028-10-31).
 - **Changelog:** a user-visible change adds its entry under `[Unreleased]` in `CHANGELOG.md` in
   the same PR; [docs/stability.md](docs/stability.md) says what is public surface and what breaks it.
 - **Commits:** Conventional Commits (`feat`, `fix`, `docs`, `chore`, `ci`, `deps`…), squash-merged.
 
 ## Quality and automation
 
-- **Gate:** `ruff` → `black --check` → `mypy` (strict) → `pytest --cov`, the same sequence in
-  `.githooks/pre-commit` and in `.github/workflows/ci.yml`; squash merges only, and the ruleset
-  requires the `Quality` checks. The CI jobs, the release, the hooks and the weekly `pip-audit` are
-  in [docs/referencia/quality-and-automation.md](docs/referencia/quality-and-automation.md).
+- **Gate:** `ruff check` → `ruff format --check` → `mypy` (strict) → `pytest --cov`, the same
+  sequence in `.githooks/pre-commit` and in `.github/workflows/ci.yml`; squash merges only, and the
+  ruleset requires the `Quality` checks. The CI jobs, the release, the hooks and the weekly
+  `pip-audit` are in
+  [docs/referencia/quality-and-automation.md](docs/referencia/quality-and-automation.md).
 
 ## Spec-driven workflow
 

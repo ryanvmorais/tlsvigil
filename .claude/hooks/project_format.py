@@ -1,7 +1,7 @@
 """
 PostToolUse hook (project scope): the project's single formatter.
 
-Runs ``ruff check --fix`` and ``black`` on a ``.py`` file right after it is
+Runs ``ruff check --fix`` and ``ruff format`` on a ``.py`` file right after it is
 written or edited, with the tools from the uv-managed ``.venv`` (Windows
 ``Scripts/python.exe`` or Unix ``bin/python``). Until ``.venv`` exists it does
 nothing. It never blocks: it always exits with 0.
@@ -49,7 +49,7 @@ def format_python(path: Path) -> None:
     subprocess.run(
         [str(python), "-m", "ruff", "check", "--fix", "--", str(path)], capture_output=True
     )
-    subprocess.run([str(python), "-m", "black", "--", str(path)], capture_output=True)
+    subprocess.run([str(python), "-m", "ruff", "format", "--", str(path)], capture_output=True)
 
 
 def main() -> None:

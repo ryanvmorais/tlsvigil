@@ -337,29 +337,24 @@ text the command writes.
 
 ### Ruff
 
-Linter and import sorter in one, configured in `[tool.ruff]`. The rule set is pycodestyle, pyflakes,
-isort, pyupgrade, bugbear, flake8-simplify, flake8-comprehensions, the Ruff-native rules and
-pydocstyle with the Google convention, with `target-version = "py312"` so syntax newer than the
-floor fails the lint.
+Linter, import sorter and formatter in one, configured in `[tool.ruff]` (line length 100, shared by
+both). `ruff format` decides layout so reviews are about the code, and `[tool.ruff.format]` excludes
+Markdown: the Python code blocks in `specs/` are reading sketches, not code to reformat. The rule
+set is pycodestyle, pyflakes, isort, pyupgrade, bugbear, flake8-simplify, flake8-comprehensions,
+the Ruff-native rules and pydocstyle with the Google convention, with `target-version = "py312"`
+so syntax newer than the floor fails the lint.
 
-**Why this:** against flake8 plus isort plus pyupgrade, one fast tool that reads `pyproject.toml`.
+**Why this:** against flake8 plus isort plus pyupgrade plus black, one fast tool with one config in
+`pyproject.toml` and one dev dependency fewer, which also makes the hook and the CI quicker. The
+hooks run `ruff check --fix` then `ruff format`; the gate checks them as two steps
+(`ruff check`, `ruff format --check`), so a formatting difference fails by its own name.
 
 **Learn:** `ruff check` and `--fix`, the rule-selection codes in `select` and `ignore`,
-`per-file-ignores`, and how `target-version` limits the syntax.
+`per-file-ignores`, how `target-version` limits the syntax, `ruff format --check` against writing,
+and what the Claude Code hook does on every edit.
 
-**Docs:** [docs.astral.sh/ruff](https://docs.astral.sh/ruff/)
-
-### Black
-
-The formatter, at line length 100. It decides layout so reviews are about the code.
-
-**Why this:** against Ruff's own formatter, black is the long-established default, and the hooks
-run `ruff check --fix` then `black`; the gate checks it separately (`black --check`), so a
-formatting difference fails by its own name.
-
-**Learn:** `black --check` against writing, and what the Claude Code hook does on every edit.
-
-**Docs:** [black.readthedocs.io](https://black.readthedocs.io/)
+**Docs:** [docs.astral.sh/ruff](https://docs.astral.sh/ruff/) and
+[docs.astral.sh/ruff/formatter](https://docs.astral.sh/ruff/formatter/)
 
 ### mypy (strict)
 
@@ -441,12 +436,12 @@ the common reader and has typed stubs.
 
 ### GitHub Actions CI
 
-`ci.yml` runs the gate (`ruff`, `black --check`, `mypy`, `pytest --cov`) on Python 3.12 to 3.15, on
-Linux and on Windows, plus a `package` job that builds the sdist and wheel, runs `twine check
---strict` and fails if the wheel declares a runtime dependency, and an `action` job that runs the
-Action from the checkout (`uses: ./`) on Linux, Windows and macOS and compares each run's result.
-Third-party Actions are pinned to a
-commit SHA, and the same gate runs in `.githooks/pre-commit`.
+`ci.yml` runs the gate (`ruff check`, `ruff format --check`, `mypy`, `pytest --cov`) on Python
+3.12 to 3.15, on Linux and on Windows, plus a `package` job that builds the sdist and wheel, runs
+`twine check --strict` and fails if the wheel declares a runtime dependency, and an `action` job
+that runs the Action from the checkout (`uses: ./`) on Linux, Windows and macOS and compares each
+run's result. Third-party Actions are pinned to a commit SHA, and the same gate runs in
+`.githooks/pre-commit`.
 
 **Why this:** the repository is public, so the minutes are free, and running the same sequence
 locally and in CI means a green commit is a green PR.
