@@ -9,7 +9,7 @@ TLSVigil follows [Semantic Versioning](https://semver.org/): what is public and 
 ## Development
 
 TLSVigil is managed with [uv](https://docs.astral.sh/uv/). `uv sync` installs the project and the
-`dev` dependency group, which pins the tooling (`ruff`, `black`, `mypy`, `pytest`, `pytest-cov`).
+`dev` dependency group, which pins the tooling (`ruff`, `mypy`, `pytest`, `pytest-cov`).
 The package itself has **zero runtime dependencies** and must stay that way: it runs in other
 people's CI, so its supply chain is the interpreter and this code, and the CI fails if the built
 wheel declares a dependency. TLS, RDAP and the notifications use the standard library only.

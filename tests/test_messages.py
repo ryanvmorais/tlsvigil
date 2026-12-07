@@ -91,7 +91,7 @@ EVENTS = {
         ),
         (
             EventKind.CHANGED,
-            "Changed: example.com:443, certificate failed verification: " "expired (was expiring)",
+            "Changed: example.com:443, certificate failed verification: expired (was expiring)",
             "Mudou: example.com:443, certificado não passou na verificação: "
             "vencido (antes: vencendo)",
         ),

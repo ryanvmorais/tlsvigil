@@ -3,7 +3,7 @@
 #
 #   [project]                 metadata; no runtime dependencies (stdlib only, ADR-1)
 #   [dependency-groups] dev   lint / type / test tooling (installed by default)
-#   [tool.*]                  config for uv, ruff, black, mypy, coverage, pytest
+#   [tool.*]                  config for uv, ruff (lint, format), mypy, coverage, pytest
 #
 # Exact versions of the dev tooling are pinned in uv.lock (`uv lock`); the lines
 # below are lower-bound floors only.
@@ -67,7 +67,6 @@ Changelog = "https://github.com/ryanvmorais/tlsvigil/blob/main/CHANGELOG.md"
 dev = [
     # Lint / format / types.
     "ruff>=0.17.6",
-    "black>=26.10.1",
     "mypy>=2.4.1",
     # Test runner and coverage.
     "pytest>=9.2.0",
@@ -152,10 +151,10 @@ known-first-party = ["tlsvigil", "audit_severity"]
 # Google sections (`Args:`, `Returns:`, `Raises:`), as in the docstrings.
 convention = "google"
 
-# --- Format (black) ---------------------------------------------------------
-[tool.black]
-line-length = 100
-target-version = ["py312"]
+# --- Format (ruff format: replaces black, shares line-length with the lint) --
+[tool.ruff.format]
+# Markdown stays as written: the code blocks in specs/ are reading sketches.
+exclude = ["*.md"]
 
 # --- Types (mypy, strict) --------------------------------------------------
 [tool.mypy]

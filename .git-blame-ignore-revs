@@ -1,0 +1,7 @@
+# Commits that only reformat code, so `git blame` can skip them.
+# Use it locally with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub reads this file by itself.
+
+# style: reformat Python with ruff format
+fbd8d4b80eb397159948817f4920970311859e74

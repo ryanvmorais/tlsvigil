@@ -1,7 +1,7 @@
 # CI pipeline (GitHub Actions). Five independent jobs, each mirroring a slice of the local
 # quality gate (.githooks/pre-commit) so that a green check means the same as a clean checkout:
-#   quality   ruff, black, mypy and pytest on every Python the classifiers claim, 3.12 (the floor)
-#             to 3.15 (the newest stable), on Linux and on Windows
+#   quality   ruff (lint and format), mypy and pytest on every Python the classifiers claim,
+#             3.12 (the floor) to 3.15 (the newest stable), on Linux and on Windows
 #   package   `uv build`: the metadata renders on PyPI, scripts/check-package.py finds the sdist,
 #             the wheel and the README right (no runtime dependency among them), and the wheel
 #             installs and runs in a clean environment; release.yml checks its own build the same way
@@ -76,8 +76,8 @@ jobs:
       - name: Ruff
         run: uv run ruff check .
 
-      - name: Black
-        run: uv run black --check .
+      - name: Ruff format
+        run: uv run ruff format --check .
 
       - name: Mypy
         run: uv run mypy
