@@ -710,7 +710,7 @@ MESSAGES: Final[Mapping[str, Mapping[Lang, str]]] = {
     "state.unreadable": {
         Lang.EN: "The state file {path} cannot be read; this run counts as the first.",
         Lang.PT_BR: (
-            "O arquivo de estado {path} não pode ser lido; " "esta execução conta como a primeira."
+            "O arquivo de estado {path} não pode ser lido; esta execução conta como a primeira."
         ),
     },
     "state.too_large": {
@@ -724,7 +724,7 @@ MESSAGES: Final[Mapping[str, Mapping[Lang, str]]] = {
     "state.not_utf8": {
         Lang.EN: "The state file {path} is not UTF-8; this run counts as the first.",
         Lang.PT_BR: (
-            "O arquivo de estado {path} não está em UTF-8; " "esta execução conta como a primeira."
+            "O arquivo de estado {path} não está em UTF-8; esta execução conta como a primeira."
         ),
     },
     "state.invalid": {

@@ -31,7 +31,7 @@ step() {
 
 main() {
   step "ruff check" uv run ruff check .
-  step "black --check" uv run black --check --quiet .
+  step "ruff format --check" uv run ruff format --check --quiet .
   step "mypy" uv run mypy
   step "pytest" uv run pytest -q --cov --cov-report=term-missing:skip-covered
   echo "[pre-commit] OK."

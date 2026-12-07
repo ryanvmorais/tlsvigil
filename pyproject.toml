@@ -152,6 +152,10 @@ known-first-party = ["tlsvigil", "audit_severity"]
 # Google sections (`Args:`, `Returns:`, `Raises:`), as in the docstrings.
 convention = "google"
 
+[tool.ruff.format]
+# Markdown stays as written: the code blocks in specs/ are reading sketches.
+exclude = ["*.md"]
+
 # --- Format (black) ---------------------------------------------------------
 [tool.black]
 line-length = 100
