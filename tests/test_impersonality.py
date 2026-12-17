@@ -47,13 +47,14 @@ _NAME_ALLOWED = frozenset({"LICENSE", "template/LICENSE", "action.yml", "pyproje
 
 # Commands of personal skills. A slash command is a name after a slash that no word, dot or slash
 # precedes, so ``docs/stack.md`` is not one; a dot after the name ends a sentence unless a letter
-# follows it, as in a file name (``/stack.md``). The families (``auditoria-``, ``atualizar-``) are
-# matched by prefix, so a new member is covered; ``qualidade-python`` comes before ``qualidade``,
-# which the lookahead would otherwise refuse at the hyphen.
+# follows it, as in a file name (``/stack.md``). The families (``auditoria-``, ``atualizar-``,
+# ``enxugar-``) are matched by prefix, so a new member is covered; ``qualidade-python`` comes
+# before ``qualidade``, which the lookahead would otherwise refuse at the hyphen.
 _PERSONAL_TOOLS = re.compile(
     r"(?<![\w/.~-])/(?:idioma|spec|estilo-arquivos|fechar-sessao|revisar-dependabot|"
     r"nova-interface|stack|novo-projeto|preparar-release|qualidade-python|qualidade|"
-    r"limpar-branches|enxugar-memoria|auditoria-[a-z]+|atualizar-[a-z]+)(?![\w/-]|\.\w)"
+    r"limpar-branches|retrospectiva|auditoria-[a-z]+|atualizar-[a-z]+|enxugar-[a-z]+)"
+    r"(?![\w/-]|\.\w)"
 )
 
 # The folders held to the rule on personal tools, besides CLAUDE.md: the assistant's own files,
@@ -62,14 +63,14 @@ _PERSONAL_TOOLS = re.compile(
 _SCOPED = (".claude/", "specs/", "template/")
 
 # What exists on one machine only: the folder of personal notes, the personal configuration
-# folder of the assistant, a Windows user folder, a rule kept outside the repository, the link
-# of an AI session, and a note of the assistant's memory (a wikilink or a ``memory/`` path whose
-# name has a hyphen). A path such as ``.claude/hooks`` has no ``~`` before it, so it does not
-# match; a TOML table array (``[[entry]]``) has no hyphen, and ``in-memory/`` has a hyphen before
-# ``memory/``, so neither matches.
+# folder of the assistant, a Windows user folder, the maintainer's home folder on Linux, a rule
+# kept outside the repository, the link of an AI session, and a note of the assistant's memory (a
+# wikilink or a ``memory/`` path whose name has a hyphen). A path such as ``.claude/hooks`` has
+# no ``~`` before it, so it does not match; a TOML table array (``[[entry]]``) has no hyphen, and
+# ``in-memory/`` has a hyphen before ``memory/``, so neither matches.
 _MACHINE_ONLY = re.compile(
-    r"orientacoes-pessoais|~[\\/]\.claude\b|\b[a-z]:[\\/]+users[\\/]+|claude\.md global|"
-    r"global claude\.md|regra global|claude\.ai/(?:code/)?artifacts?/|"
+    r"orientacoes-pessoais|~[\\/]\.claude\b|\b[a-z]:[\\/]+users[\\/]+|/home/ryan|"
+    r"claude\.md global|global claude\.md|regra global|claude\.ai/(?:code/)?artifacts?/|"
     r"\[\[[a-z0-9]+(?:-[a-z0-9]+)+\]\]|(?<![\w/-])memory/[a-z0-9]+(?:-[a-z0-9]+)+",
     re.IGNORECASE,
 )
@@ -178,7 +179,7 @@ def test_no_versioned_file_points_at_one_machine() -> None:
     ("pattern", "text"),
     [
         pytest.param(_NAME, "written by Ryan.", id="name"),
-        # Each personal command, in the order of the pattern; the two families by one member.
+        # Each personal command, in the order of the pattern; the families by one member.
         pytest.param(_PERSONAL_TOOLS, "run /idioma first", id="idioma"),
         pytest.param(_PERSONAL_TOOLS, "run /spec first", id="spec"),
         pytest.param(_PERSONAL_TOOLS, "run /estilo-arquivos first", id="estilo-arquivos"),
@@ -191,9 +192,10 @@ def test_no_versioned_file_points_at_one_machine() -> None:
         pytest.param(_PERSONAL_TOOLS, "run /qualidade-python first", id="qualidade-python"),
         pytest.param(_PERSONAL_TOOLS, "run /qualidade first", id="qualidade"),
         pytest.param(_PERSONAL_TOOLS, "run /limpar-branches first", id="limpar-branches"),
-        pytest.param(_PERSONAL_TOOLS, "run /enxugar-memoria first", id="enxugar-memoria"),
+        pytest.param(_PERSONAL_TOOLS, "run /retrospectiva first", id="retrospectiva"),
         pytest.param(_PERSONAL_TOOLS, "run /auditoria-testes first", id="auditoria-family"),
         pytest.param(_PERSONAL_TOOLS, "run /atualizar-docs first", id="atualizar-family"),
+        pytest.param(_PERSONAL_TOOLS, "run /enxugar-skill first", id="enxugar-family"),
         pytest.param(_PERSONAL_TOOLS, "then run /stack.", id="command-ends-a-sentence"),
         # Each place on one machine, in the order of the pattern.
         pytest.param(_MACHINE_ONLY, "see orientacoes-pessoais/notes.md", id="personal-folder"),
@@ -201,6 +203,7 @@ def test_no_versioned_file_points_at_one_machine() -> None:
         pytest.param(_MACHINE_ONLY, r"see ~\.claude\rules.md", id="assistant-folder-backslash"),
         pytest.param(_MACHINE_ONLY, r"see C:\Users\someone\notes", id="user-folder"),
         pytest.param(_MACHINE_ONLY, "see c:/users/someone/notes", id="user-folder-slash"),
+        pytest.param(_MACHINE_ONLY, "see /home/ryan/notes", id="linux-home-folder"),
         pytest.param(_MACHINE_ONLY, "como diz o CLAUDE.md global", id="claude-md-global"),
         pytest.param(_MACHINE_ONLY, "as the global CLAUDE.md says", id="global-claude-md"),
         pytest.param(_MACHINE_ONLY, "segue a regra global", id="regra-global"),
@@ -229,6 +232,7 @@ def test_each_part_of_a_pattern_finds_its_case(pattern: re.Pattern[str], text: s
         pytest.param(_MACHINE_ONLY, "edit .claude/hooks/validate.py", id="the-repository-folder"),
         pytest.param(_MACHINE_ONLY, "see ~/.claudex", id="a-longer-folder"),
         pytest.param(_MACHINE_ONLY, r"see C:\Program Files\Git", id="not-a-user-folder"),
+        pytest.param(_MACHINE_ONLY, "see /home/app/data", id="another-home-folder"),
         pytest.param(_MACHINE_ONLY, "https://claude.ai/new", id="not-a-session-link"),
         pytest.param(_MACHINE_ONLY, "[[entry]]", id="a-toml-table-array"),
         pytest.param(_MACHINE_ONLY, "an in-memory/cache-store path", id="an-in-memory-path"),
