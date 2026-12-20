@@ -66,7 +66,7 @@ Changelog = "https://github.com/ryanvmorais/tlsvigil/blob/main/CHANGELOG.md"
 [dependency-groups]
 dev = [
     # Lint / format / types.
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
     "mypy>=2.4.1",
     # Test runner and coverage.
     "pytest>=9.2.0",
@@ -74,11 +74,11 @@ dev = [
     # Test certificates made at run time (spec 002, ADR-4): trustme for the CA,
     # intermediates and leaves; cryptography for the cases trustme has no option for.
     "trustme>=1.2.1",
-    "cryptography>=50.0.2",
+    "cryptography>=51.0.1",
     # action.yml and the template's workflow, read by the tests only (spec 006, ADR-6); the
     # package itself stays without dependencies.
     "pyyaml>=6.0.4",
-    "types-pyyaml>=6.0.12.20261113",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 # --- Packaging (Hatchling) ---------------------------------------------------
